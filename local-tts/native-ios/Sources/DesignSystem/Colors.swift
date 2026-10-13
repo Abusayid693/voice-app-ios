@@ -18,7 +18,7 @@ extension Color {
     /// Warm-neutral paper surface for the dedicated Book Shelf reading mode.
     static let whitePaper = Color(hex: 0xF6F6F6)
 
-    // Flat icon-and-label tab navigation with a coral selection and soft
+    // Icon-only glass tab navigation with a coral selection and soft
     // blue-gray inactive items on paper/charcoal surfaces.
     static let tabSelected = Color(hex: 0xFF5A5F)
     static let tabInactiveLight = Color(hex: 0x78889F)
@@ -69,7 +69,7 @@ extension Color {
     // (0 = no activity that day) as increasing ink opacity
     // over `BookShelfPalette`'s light background, rather than a hue ramp —
     // reads as dots lighting up, not a GitHub-style color-coded heatmap.
-    // The dark stats graph uses these opacity levels with appPrimaryText via
+    // Dark consumers use these opacity levels with appPrimaryText via
     // statsIntensity below.
     static let statsIntensity0 = BookShelfPalette.primaryText.opacity(0.08)
     static let statsIntensity1 = BookShelfPalette.primaryText.opacity(0.32)
@@ -110,104 +110,42 @@ extension Color {
     }
 }
 
-/// Shared light palette for My Shelf and reader chrome shown over light
-/// reading themes.
+/// Shared light palette for My Shelf, Stats, and reader chrome shown over
+/// light reading themes.
 enum BookShelfPalette {
     static let background = Color.whitePaper
     static let primaryText = Color(hex: 0x171715)
     static let secondaryText = Color(hex: 0x686761)
 }
 
-/// Shared dark surface used by full-height presentation chrome. Settings,
-/// Stats, and Voice Library share one white sidebar lighting/grain treatment.
+/// Shared dark surface used by full-height presentation chrome. Settings and
+/// Voice Library share one white sidebar lighting/grain treatment.
 struct TexturedDarkBackground: View {
     enum Variant {
         case neutral
         case sidebar
-        /// One soft light source at the top centre, falling off to black
-        /// down the page. Its own case rather than a `.sidebar` reuse
-        /// because `SidebarSurfaceLighting` puts its dominant glow at the
-        /// *bottom* (`y: 0.97`) with a black core across the middle — read
-        /// over a full-height scrolling page like Stats that lands as a grey
-        /// wash behind the content instead of a light above it.
-        ///
-        /// `intensity` is an associated value rather than a property on the
-        /// view because it means nothing to the other two variants. Stats
-        /// drives it from the selected day's own progress, so the glow is
-        /// always the orbs' own orange — just dimmer or brighter, never a
-        /// different hue — as that day fills up.
-        case topGlow(intensity: Double)
     }
 
     var variant: Variant = .neutral
-
-    /// How far down `.topGlow`'s light reaches, from the physical top of the
-    /// screen (the caller `.ignoresSafeArea()`s, so this includes the status
-    /// bar).
-    private static let topGlowBandHeight: CGFloat = 230
-
-    /// `.topGlow` skips the shared diagonal gradient below (and, as a
-    /// result, no longer needs its own extra black-flattening layer either)
-    /// — both existed only to counteract each other. With them gone the
-    /// page's actual background *is* `appBackground`, not two opaque layers
-    /// painted over it; the composited result previously crushed to
-    /// near-black (~0x010101) well before reaching `appBackground`'s own
-    /// 0x161618, which the gradient+flatten pair never let show through.
-    private var skipsSharedGradient: Bool {
-        if case .topGlow = variant { return true }
-        return false
-    }
 
     var body: some View {
         ZStack {
             Color.appBackground
 
-            if !skipsSharedGradient {
-                LinearGradient(
-                    colors: [
-                        Color(hex: 0x252525),
-                        Color(hex: 0x151515),
-                        Color(hex: 0x080808),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing)
-            }
+            LinearGradient(
+                colors: [
+                    Color(hex: 0x252525),
+                    Color(hex: 0x151515),
+                    Color(hex: 0x080808),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing)
 
             switch variant {
             case .sidebar:
                 SidebarTextureLayer(textureColor: .white, coreColor: .black)
 
-            case .topGlow(let intensity):
-                // Always the same coral the tab bar uses for its own
-                // selected state (`Color.tabSelected`, see RootTabView's
-                // AppTabBar) — only its opacity moves with `intensity`,
-                // never a hue blend toward white, so the glow reads as the
-                // same light simply turned up or down.
-                RadialGradient(
-                    colors: [
-                        Color.tabSelected.opacity(0.34 + 0.55 * intensity),
-                        Color.tabSelected.opacity(0.16 + 0.30 * intensity),
-                        Color.tabSelected.opacity(0.05 + 0.12 * intensity),
-                        .clear,
-                    ],
-                    center: UnitPoint(x: 0.5, y: 0),
-                    startRadius: 0,
-                    endRadius: 320)
-                .frame(height: Self.topGlowBandHeight)
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white, location: 0),
-                            .init(color: .white, location: 0.55),
-                            .init(color: .clear, location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom)
-                )
-                .frame(maxHeight: .infinity, alignment: .top)
-
             case .neutral:
-
                 RadialGradient(
                     colors: [Color.white.opacity(0.22), .clear],
                     center: UnitPoint(x: 0.08, y: 0.86),
@@ -295,7 +233,10 @@ private struct SidebarTextureLayer: View {
 /// cannot carry a position-dependent ramp; the mask below restores the ramp by
 /// scaling alpha from `1/(1 + bottomBoost)` at the top to 1 at the bottom,
 /// which is exactly the original's `(1 + bottomBoost * verticalProgress)`.
-private struct TiledFilmGrain: View {
+/// Shared bitmap-backed film grain used by textured feature surfaces. Kept
+/// module-visible so a feature can mask the exact About/Settings grain into a
+/// local treatment without duplicating its asset or rendering behavior.
+struct TiledFilmGrain: View {
     let color: Color
     let bottomBoost: Double
 

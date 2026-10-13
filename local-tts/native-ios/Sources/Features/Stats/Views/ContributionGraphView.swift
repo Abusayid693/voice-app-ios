@@ -8,7 +8,7 @@ import SwiftUI
 /// `Canvas`: each cell needs its own tap target.
 ///
 /// A tap **selects** that day (`onSelectDay`) rather than opening its detail
-/// directly — `ReadingStatsView`'s summary card is what opens the detail
+/// directly — `ReadingStatsView`'s minutes display is what opens the detail
 /// sheet, for whichever day is currently selected. This mirrors the day orb
 /// carousel above it: both are ways to move the one selection, not two
 /// separate entry points into detail.
@@ -17,12 +17,6 @@ struct ContributionGraphView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let days: [DayActivity]
     var selectedDay: Date?
-    var isRevealed: Bool = true
-    /// Where this view's own row-staggered entrance starts counting from —
-    /// lets a caller with content above the graph (the carousel, caption,
-    /// and summary card in `ReadingStatsView`) push the cascade to start
-    /// after those have already revealed, instead of colliding with them.
-    var rowDelayBase: Double = 0.20
     let onSelectDay: (Date) -> Void
 
     private let cellSize: CGFloat = 11.2
@@ -33,20 +27,24 @@ struct ContributionGraphView: View {
     private let cellSpacing: CGFloat = 7
     static let columnsPerRow = 18
 
+    private var selectionColor: Color {
+        colorScheme == .light ? BookShelfPalette.primaryText : .appPrimaryText
+    }
+
     var body: some View {
         LazyVGrid(
             columns: Array(
                 repeating: GridItem(.flexible(), spacing: cellSpacing), count: Self.columnsPerRow),
             spacing: cellSpacing
         ) {
-            ForEach(Array(days.enumerated()), id: \.element.id) { index, activity in
-                cell(for: activity, rowIndex: index / Self.columnsPerRow)
+            ForEach(days) { activity in
+                cell(for: activity)
             }
         }
         .accessibilityLabel("Reading activity by day")
     }
 
-    private func cell(for activity: DayActivity, rowIndex: Int) -> some View {
+    private func cell(for activity: DayActivity) -> some View {
         let isSelected = selectedDay.map { Calendar.current.isDate($0, inSameDayAs: activity.day) } ?? false
         return Button {
             onSelectDay(activity.day)
@@ -57,7 +55,7 @@ struct ContributionGraphView: View {
                 .overlay {
                     if isSelected {
                         Circle()
-                            .strokeBorder(Color.appPrimaryText, lineWidth: 1.5)
+                            .strokeBorder(selectionColor, lineWidth: 1.5)
                             .frame(width: cellSize + 5, height: cellSize + 5)
                     }
                 }
@@ -73,8 +71,6 @@ struct ContributionGraphView: View {
         .accessibilityLabel(accessibilityLabel(for: activity))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: activity.intensityLevel)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isSelected)
-        .modifier(StatsEntranceReveal(
-            isVisible: isRevealed, delay: StatsEntranceReveal.rowDelay(rowIndex, base: rowDelayBase)))
     }
 
     private func accessibilityLabel(for activity: DayActivity) -> String {
@@ -99,6 +95,6 @@ struct ContributionGraphView: View {
     }.reversed()
     return ContributionGraphView(days: days, selectedDay: today) { _ in }
         .padding()
-        .background(Color.appBackground)
-        .environment(\.colorScheme, .dark)
+        .background(BookShelfPalette.background)
+        .environment(\.colorScheme, .light)
 }

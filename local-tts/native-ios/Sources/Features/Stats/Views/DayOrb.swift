@@ -12,6 +12,7 @@ import SwiftUI
 /// a small orange glow, so a met day is distinguishable from a
 /// nearly-full ring at a glance rather than by counting dots.
 struct DayOrb: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 0...1, already clamped by `DayActivity.goalProgress` — this view
@@ -77,13 +78,16 @@ struct DayOrb: View {
     }
 
     private func dotColor(at index: Int) -> Color {
-        guard !isFuture else { return Color.appPrimaryText.opacity(0.10) }
+        let restingColor = colorScheme == .light
+            ? BookShelfPalette.primaryText
+            : Color.appPrimaryText
+        guard !isFuture else { return restingColor.opacity(0.10) }
         // The same coral `AppTabBar` uses for the active tab, so a
         // completed day and the selected Stats tab icon read as one color
         // rather than two different "this matters" accents on screen.
         return index < litDotCount
             ? Color.tabSelected
-            : Color.appPrimaryText.opacity(0.16)
+            : restingColor.opacity(0.16)
     }
 }
 
@@ -97,5 +101,6 @@ struct DayOrb: View {
         DayOrb(progress: 0, isFuture: true)
     }
     .padding(40)
-    .background(Color.appBackground)
+    .background(BookShelfPalette.background)
+    .preferredColorScheme(.light)
 }

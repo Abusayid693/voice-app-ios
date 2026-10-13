@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Editor for the daily reading goal, opened from `StatsSummaryCard`'s
-/// pencil. Hosted by `StandardBottomSheet`, the same flat opaque chrome
-/// Storage and Tools' catalog explainer use, for visual consistency across
-/// this app's utility sheets.
+/// Editor for the daily reading goal, opened from the Stats header button or
+/// `MinutesReadCard`'s goal action. Hosted by textured `StandardBottomSheet`,
+/// matching Add Catalog's dark sheet background.
 ///
 /// An earlier version of this sheet used `InteractiveGlassBottomSheet`'s
 /// `.clearGlass` style on purpose, so the carousel/card/header glow stayed
@@ -31,7 +30,7 @@ struct DailyGoalSheet: View {
     }
 
     var body: some View {
-        StandardBottomSheet(title: "Daily goal", detents: [.height(330)]) {
+        StandardBottomSheet(title: "Daily goal", detents: [.height(330)], isTextured: true) {
             stepper
             presetRow
 

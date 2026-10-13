@@ -71,7 +71,7 @@ final class ReadingStatsViewModel: ObservableObject {
     }
 
     /// The goal that applies to today — what the editor opens on and what
-    /// the summary card shows alongside minutes read.
+    /// the minutes display's goal action shows.
     var currentGoalMinutes: Int {
         goalSchedule.goalMinutes(on: calendar.startOfDay(for: Date()))
     }

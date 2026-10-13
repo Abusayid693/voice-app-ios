@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 enum AppTab: Hashable, CaseIterable {
@@ -36,8 +37,10 @@ enum AppTab: Hashable, CaseIterable {
         }
     }
 
-    var colorScheme: ColorScheme { self == .shelf ? .light : .dark }
-    var background: Color { self == .shelf ? BookShelfPalette.background : .appBackground }
+    private var usesLightSurface: Bool { self == .shelf || self == .stats }
+
+    var colorScheme: ColorScheme { usesLightSurface ? .light : .dark }
+    var background: Color { usesLightSurface ? BookShelfPalette.background : .appBackground }
 }
 
 struct ReaderRoute: Identifiable, Hashable {
@@ -69,7 +72,7 @@ struct RootTabView: View {
     @State private var isDocumentPickerPresented = false
     @State private var isShelfDetailPresented = false
     @State private var statsRefreshToken = 0
-    @ScaledMetric(relativeTo: .caption) private var tabRowHeight: CGFloat = 68
+    @ScaledMetric(relativeTo: .caption) private var tabRowHeight = AppTabBarMetrics.rowHeight
 
     init(app: AppEnvironment) {
         self.app = app
@@ -179,7 +182,6 @@ struct RootTabView: View {
                     ReadingStatsView(
                         readingStats: app.readingStats,
                         refreshToken: statsRefreshToken,
-                        isActive: selectedTab == .stats,
                         coverURL: { library.coverURL(for: $0) })
                 }
             }
@@ -307,51 +309,240 @@ struct RootTabView: View {
     }
 }
 
-/// Custom presentation over the retained system TabView. Each item is an
-/// equally sized icon-and-label target, with the shared coral selection
-/// and muted blue-gray resting state. Only the selection binding navigates.
+private enum AppTabBarMetrics {
+    static let controlHeight: CGFloat = 56
+    static let groupInset: CGFloat = 4
+    static let verticalPadding: CGFloat = 6
+    static let rowHeight = controlHeight + verticalPadding * 2
+}
+
+/// Icon-only chrome over the retained system TabView. UIKit owns the left
+/// group's Liquid Glass selection lens; Stats remains a separate button.
 private struct AppTabBar: View {
     @Binding var selection: AppTab
     @Binding var selectionPulse: Int
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(AppTab.allCases, id: \.self) { tab in
-                let isSelected = selection == tab
-
-                Button {
-                    selection = tab
-                    selectionPulse &+= 1
-                } label: {
-                    VStack(spacing: 7) {
-                        AnimatedTabIcon(
-                            tab: tab,
-                            isSelected: isSelected,
-                            selectionPulse: selectionPulse)
-                            .frame(height: 29)
-
-                        Text(tab.title)
-                            .font(.system(.caption, design: .rounded, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(
-                        isSelected ? Color.tabSelected : unselectedColor)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+        HStack(spacing: 16) {
+            if #available(iOS 26.0, *) {
+                NativePrimaryTabBar(selection: $selection)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: AppTabBarMetrics.controlHeight)
+            } else {
+                HStack(spacing: 3) {
+                    fallbackTabButton(.shelf)
+                    fallbackTabButton(.tools)
+                    fallbackTabButton(.library)
                 }
-                .buttonStyle(.pressOpacity)
-                .accessibilityLabel(tab.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .padding(AppTabBarMetrics.groupInset)
+                .background(.ultraThinMaterial, in: Capsule())
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            statsButton
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 5)
-        .padding(.bottom, 7)
+        .padding(.horizontal, 20)
+        .padding(.vertical, AppTabBarMetrics.verticalPadding)
     }
 
     private var unselectedColor: Color {
         .tabInactive(for: selection.colorScheme)
+    }
+
+    @ViewBuilder
+    private var statsButton: some View {
+        if #available(iOS 26.0, *) {
+            tabControl(.stats, isSelected: selection == .stats)
+                .glassEffect(
+                    selection == .stats
+                        ? .regular.tint(Color.tabSelected).interactive()
+                        : .regular.interactive(),
+                    in: Circle())
+        } else {
+            fallbackTabButton(.stats)
+        }
+    }
+
+    private func fallbackTabButton(_ tab: AppTab) -> some View {
+        tabControl(tab, isSelected: selection == tab)
+            .background {
+                if selection == tab {
+                    Circle().fill(Color.tabSelected)
+                } else if tab == .stats {
+                    Circle().fill(.ultraThinMaterial)
+                }
+            }
+    }
+
+    private func tabControl(_ tab: AppTab, isSelected: Bool) -> some View {
+        Button {
+            selection = tab
+            selectionPulse &+= 1
+        } label: {
+            AnimatedTabIcon(
+                tab: tab,
+                isSelected: isSelected,
+                selectionPulse: selectionPulse)
+                .foregroundStyle(isSelected ? Color.white : unselectedColor)
+                .frame(
+                    width: buttonDiameter(for: tab),
+                    height: buttonDiameter(for: tab))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func buttonDiameter(for tab: AppTab) -> CGFloat {
+        tab == .stats
+            ? AppTabBarMetrics.controlHeight
+            : AppTabBarMetrics.controlHeight - 2 * AppTabBarMetrics.groupInset
+    }
+}
+
+/// A real tab bar supplies the moving/refracting selection lens and native
+/// touch tracking. Do not replace its appearance or layer a second glass
+/// surface over it: that removes the system interaction shown in the reference.
+@available(iOS 26.0, *)
+private struct NativePrimaryTabBar: UIViewRepresentable {
+    @Binding var selection: AppTab
+    private static let tabs: [AppTab] = [.shelf, .tools, .library]
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    func makeUIView(context: Context) -> NativeTabBarHost {
+        let host = NativeTabBarHost()
+        let bar = host.tabBar
+        bar.delegate = context.coordinator
+        bar.itemPositioning = .fill
+        bar.clipsToBounds = false
+        // Render our existing artwork once when the control is created.
+        // UIKit retains these template images through selection and drag frames.
+        bar.items = Self.tabs.enumerated().map { index, tab in
+            let item = UITabBarItem(
+                title: nil,
+                image: icon(for: tab, selected: false, scale: context.environment.displayScale),
+                selectedImage: icon(for: tab, selected: true, scale: context.environment.displayScale))
+            item.tag = index
+            item.accessibilityLabel = tab.title
+            return item
+        }
+        return host
+    }
+
+    func updateUIView(_ host: NativeTabBarHost, context: Context) {
+        let bar = host.tabBar
+        context.coordinator.selection = $selection
+        let style: UIUserInterfaceStyle = selection.colorScheme == .light ? .light : .dark
+        if bar.overrideUserInterfaceStyle != style {
+            bar.overrideUserInterfaceStyle = style
+        }
+        bar.tintColor = UIColor(Color.tabSelected)
+        bar.unselectedItemTintColor = UIColor(Color.tabInactive(for: selection.colorScheme))
+
+        let selectedItem = Self.tabs.firstIndex(of: selection).flatMap { index in
+            bar.items?.first { $0.tag == index }
+        }
+        // Avoid resetting UIKit's active lens on an unrelated root update.
+        // Stats clears the left selection rather than leaving two tabs active.
+        if bar.selectedItem !== selectedItem {
+            bar.selectedItem = selectedItem
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: NativeTabBarHost, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 240, height: AppTabBarMetrics.controlHeight)
+    }
+
+    static func dismantleUIView(_ host: NativeTabBarHost, coordinator: Coordinator) {
+        host.tabBar.delegate = nil
+    }
+
+    /// UIKit includes floating-bar gutters in its bounds and fitting size.
+    /// Measure the visible control group's insets, then expand the *unscaled*
+    /// bar behind those gutters so its platter fills our shared 56pt slot.
+    final class NativeTabBarHost: UIView {
+        let tabBar = EmbeddedTabBar()
+        private var laidOutSize: CGSize?
+
+        init() {
+            super.init(frame: .zero)
+            clipsToBounds = false
+            addSubview(tabBar)
+            registerForTraitChanges([
+                UITraitHorizontalSizeClass.self,
+                UITraitVerticalSizeClass.self,
+                UITraitPreferredContentSizeCategory.self,
+            ]) { (host: NativeTabBarHost, _: UITraitCollection) in
+                host.laidOutSize = nil
+                host.setNeedsLayout()
+            }
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard bounds.width > 0, bounds.height > 0, laidOutSize != bounds.size else { return }
+
+            UIView.performWithoutAnimation {
+                tabBar.frame = CGRect(origin: .zero, size: bounds.size)
+                tabBar.layoutIfNeeded()
+
+                // Read public view geometry only. No private UIKit class names
+                // or changes to its internal views/gestures/selection lens.
+                guard let group = tabBar.subviews
+                    .filter({ !$0.isHidden && Self.containsControl($0) })
+                    .max(by: { $0.bounds.width < $1.bounds.width })
+                else { return }
+                let visible = group.convert(group.bounds, to: tabBar)
+                guard visible.width > 0, visible.height > 0 else { return }
+                let insets = UIEdgeInsets(
+                    top: max(0, visible.minY),
+                    left: max(0, visible.minX),
+                    bottom: max(0, tabBar.bounds.height - visible.maxY),
+                    right: max(0, tabBar.bounds.width - visible.maxX))
+                tabBar.frame = CGRect(
+                    x: -insets.left, y: -insets.top,
+                    width: bounds.width + insets.left + insets.right,
+                    height: bounds.height + insets.top + insets.bottom)
+                tabBar.layoutIfNeeded()
+                // Leave the native layout alone during subsequent tap/drag
+                // updates; recalibrate only for a size or layout-trait change.
+                laidOutSize = bounds.size
+            }
+        }
+
+        private static func containsControl(_ view: UIView) -> Bool {
+            view is UIControl || view.subviews.contains(where: containsControl)
+        }
+    }
+
+    final class EmbeddedTabBar: UITabBar {
+        // RootTabView already positions the visible chrome above the safe area.
+        // The invisible UIKit gutters must not reserve that safe area again.
+        override var safeAreaInsets: UIEdgeInsets { .zero }
+    }
+
+    private func icon(for tab: AppTab, selected: Bool, scale: CGFloat) -> UIImage? {
+        let renderer = ImageRenderer(
+            content: TabNavigationIcon(kind: tab.icon, isSelected: selected)
+                .foregroundStyle(Color.black)
+                .frame(width: 26, height: 26))
+        renderer.scale = scale
+        return renderer.uiImage?.withRenderingMode(.alwaysTemplate)
+    }
+
+    final class Coordinator: NSObject, UITabBarDelegate {
+        var selection: Binding<AppTab>
+
+        init(selection: Binding<AppTab>) { self.selection = selection }
+
+        func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+            guard NativePrimaryTabBar.tabs.indices.contains(item.tag) else { return }
+            selection.wrappedValue = NativePrimaryTabBar.tabs[item.tag]
+        }
     }
 }
 

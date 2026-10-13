@@ -75,26 +75,14 @@ struct ImportHomeView: View {
     }
 
     private var addBooksButton: some View {
-        Button(action: onAddBooks) {
+        CoralHeaderButton(action: onAddBooks) {
             Image(systemName: "plus")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(Color.white)
-                .frame(width: 66, height: 39)
-                .contentShape(Capsule())
         }
-        .buttonStyle(.pressOpacity)
-        .modifier(ShelfAddBooksSurface())
-        .disabled(isBookDetailPresented)
-        .accessibilityLabel("Add Books")
-        .accessibilityHint("Choose a PDF or EPUB to add to your shelf")
-    }
-}
-
-private struct ShelfAddBooksSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Color.tabSelected, in: Capsule())
-            .shadow(color: Color.tabSelected.opacity(0.24), radius: 7, y: 5)
+            .disabled(isBookDetailPresented)
+            .accessibilityLabel("Add Books")
+            .accessibilityHint("Choose a PDF or EPUB to add to your shelf")
     }
 }
 

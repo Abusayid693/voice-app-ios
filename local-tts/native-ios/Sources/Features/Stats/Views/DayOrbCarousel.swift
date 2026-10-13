@@ -5,7 +5,7 @@ import SwiftUI
 /// future days trailing it. The centred orb renders larger via
 /// `.scrollTransition`; `selectedDay` is a two-way binding so a tap on
 /// `ContributionGraphView` below can re-centre this strip, and sliding this
-/// strip updates what the graph and the summary card show.
+/// strip updates what the graph and the minutes display show.
 ///
 /// Snapping recipe copied from `VoicePreviewSheet.swift`'s carousel — the
 /// same three pitfalls apply here and are worth re-stating:
@@ -19,9 +19,9 @@ import SwiftUI
 ///   is required, and is what actually gets this view to open on *today*
 ///   rather than the oldest day in the window.
 struct DayOrbCarousel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let days: [DayActivity]
     @Binding var selectedDay: Date
-    var isRevealed: Bool = true
 
     @State private var centeredDate: Date?
     private let calendar = Calendar.current
@@ -53,10 +53,15 @@ struct DayOrbCarousel: View {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: itemSpacing) {
                         ForEach(days.map(\.day) + futureDays, id: \.self) { date in
+                            let isSelected = calendar.isDate(date, inSameDayAs: selectedDay)
                             DayOrb(
                                 progress: progress(for: date), diameter: baseDiameter,
                                 isFuture: isFuture(date)
                             )
+                            .scaleEffect(isSelected ? 1.2 : 1)
+                            .animation(
+                                reduceMotion ? nil : .easeOut(duration: 0.2),
+                                value: isSelected)
                             .frame(width: itemWidth)
                             .scrollTransition(axis: .horizontal) { content, phase in
                                 content
@@ -102,7 +107,6 @@ struct DayOrbCarousel: View {
         // back as a flat-topped sphere — which is exactly what the earlier
         // outer glow did before it was removed.
         .frame(height: baseDiameter + 28)
-        .modifier(StatsEntranceReveal(isVisible: isRevealed, delay: 0.10))
     }
 }
 
@@ -120,7 +124,8 @@ struct DayOrbCarousel: View {
             }.reversed()
             DayOrbCarousel(days: Array(days), selectedDay: $selected)
                 .padding(.vertical, 40)
-                .background(Color.appBackground)
+                .background(BookShelfPalette.background)
+                .preferredColorScheme(.light)
         }
     }
     return PreviewHost()
