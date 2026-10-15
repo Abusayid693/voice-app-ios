@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Compact header action shared by My Shelf and Stats.
+/// Compact coral header action — My Shelf's Add Books button.
 struct CoralHeaderButton<Icon: View>: View {
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon

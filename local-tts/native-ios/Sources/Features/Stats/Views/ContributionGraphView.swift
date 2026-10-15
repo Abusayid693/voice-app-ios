@@ -1,22 +1,12 @@
 import SwiftUI
 
-/// GitHub-style contribution graph, restyled as a flat grid of dots —
-/// chronological order (oldest first, most recent last), 18 per row,
-/// wrapping downward same as reading text. No scroll view of its own: it's
-/// meant to sit inside `ReadingStatsView`'s existing vertical `ScrollView`.
-/// Deliberately built from per-cell `Button`s rather than drawn with
-/// `Canvas`: each cell needs its own tap target.
-///
-/// A tap **selects** that day (`onSelectDay`) rather than opening its detail
-/// directly — `ReadingStatsView`'s minutes display is what opens the detail
-/// sheet, for whichever day is currently selected. This mirrors the day orb
-/// carousel above it: both are ways to move the one selection, not two
-/// separate entry points into detail.
+/// GitHub-style contribution graph as a flat grid of dots, oldest first, 18
+/// per row. Per-cell `Button`s rather than a `Canvas`, since each day needs
+/// its own tap target; a tap reports that day through `onSelectDay`.
 struct ContributionGraphView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let days: [DayActivity]
-    var selectedDay: Date?
     let onSelectDay: (Date) -> Void
 
     private let cellSize: CGFloat = 11.2
@@ -26,10 +16,6 @@ struct ContributionGraphView: View {
     // originally tuned to.
     private let cellSpacing: CGFloat = 7
     static let columnsPerRow = 18
-
-    private var selectionColor: Color {
-        colorScheme == .light ? BookShelfPalette.primaryText : .appPrimaryText
-    }
 
     var body: some View {
         LazyVGrid(
@@ -45,20 +31,12 @@ struct ContributionGraphView: View {
     }
 
     private func cell(for activity: DayActivity) -> some View {
-        let isSelected = selectedDay.map { Calendar.current.isDate($0, inSameDayAs: activity.day) } ?? false
-        return Button {
+        Button {
             onSelectDay(activity.day)
         } label: {
             Circle()
                 .fill(Color.statsIntensity(level: activity.intensityLevel, colorScheme: colorScheme))
                 .frame(width: cellSize, height: cellSize)
-                .overlay {
-                    if isSelected {
-                        Circle()
-                            .strokeBorder(selectionColor, lineWidth: 1.5)
-                            .frame(width: cellSize + 5, height: cellSize + 5)
-                    }
-                }
                 // Wider tap target than the dot itself, without changing
                 // row height — a taller frame here was the row spacing
                 // bug: it pushed rows apart further than columns, since
@@ -70,7 +48,6 @@ struct ContributionGraphView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel(for: activity))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: activity.intensityLevel)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isSelected)
     }
 
     private func accessibilityLabel(for activity: DayActivity) -> String {
@@ -93,8 +70,8 @@ struct ContributionGraphView: View {
             pagesCompleted: Int.random(in: 0...4),
             goalSeconds: Double(DailyGoalSchedule.defaultGoalMinutes) * 60)
     }.reversed()
-    return ContributionGraphView(days: days, selectedDay: today) { _ in }
+    return ContributionGraphView(days: days) { _ in }
         .padding()
-        .background(BookShelfPalette.background)
-        .environment(\.colorScheme, .light)
+        .background(Color.appBackground)
+        .environment(\.colorScheme, .dark)
 }

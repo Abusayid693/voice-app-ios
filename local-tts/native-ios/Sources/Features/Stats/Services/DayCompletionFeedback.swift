@@ -2,8 +2,7 @@ import AudioToolbox
 import CoreHaptics
 import UIKit
 
-/// Haptic + chime fired once a day-orb selection lands on a day that met its
-/// goal.
+/// Haptic + chime fired when today's gauge closes on a met goal.
 ///
 /// Deliberately never touches `AVAudioSession` — a book or voice preview may
 /// be playing through this app's shared session, and re-categorising it for a
@@ -11,10 +10,17 @@ import UIKit
 /// Haptics off the session; System Sound Services is independent of it.
 @MainActor
 enum DayCompletionFeedback {
-    /// Wallet's "Payment Success" chime. Undocumented (no public constant),
-    /// but `AudioServicesPlaySystemSound` no-ops on an unrecognised ID, so a
-    /// future OS retiring it degrades to silence rather than breaking.
-    private static let successSoundID: SystemSoundID = 1322
+    /// Bundled PCM chime (`assets/stats/generate-goal-chime.py`), registered once and
+    /// never disposed; falls back to Wallet's 1322 if the file is missing.
+    private static let successSoundID: SystemSoundID = {
+        guard let url = Bundle.main.url(forResource: "goal-complete", withExtension: "wav")
+        else { return 1322 }
+
+        var soundID: SystemSoundID = 0
+        guard AudioServicesCreateSystemSoundID(url as CFURL, &soundID) == kAudioServicesNoError
+        else { return 1322 }
+        return soundID
+    }()
 
     /// Where the haptic pattern's release pop lands. `play()` delays the
     /// chime to the same instant so the two read as one moment.

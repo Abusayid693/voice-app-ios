@@ -36,12 +36,12 @@ struct ImportHomeView: View {
             },
             // `app` is held as a plain `let` here, so reaching the player
             // through it to call one method subscribes this view to nothing.
-            onProjectUnavailable: { app.player.stopIfActive(projectID: $0) })
+            onProjectUnavailable: { app.player.stopIfActive(projectID: $0) },
+            header: { headerControls })
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             ShelfTopBlur().ignoresSafeArea(edges: .top)
         }
-        .overlay(alignment: .top) { headerControls }
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
@@ -52,8 +52,14 @@ struct ImportHomeView: View {
 
             Spacer(minLength: 0)
 
-            addBooksButton
-                .padding(.trailing, 10)
+            HStack(spacing: 6) {
+                StatsEntryButton(
+                    readingStats: app.readingStats,
+                    coverURL: { libraryViewModel.coverURL(for: $0) })
+                    .disabled(isBookDetailPresented)
+                addBooksButton
+            }
+            .padding(.trailing, 10)
         }
         .padding(.top, 4)
     }

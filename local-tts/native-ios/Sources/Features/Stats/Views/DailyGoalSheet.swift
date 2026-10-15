@@ -1,16 +1,8 @@
 import SwiftUI
 
-/// Editor for the daily reading goal, opened from the Stats header button or
-/// `MinutesReadCard`'s goal action. Hosted by textured `StandardBottomSheet`,
-/// matching Add Catalog's dark sheet background.
-///
-/// An earlier version of this sheet used `InteractiveGlassBottomSheet`'s
-/// `.clearGlass` style on purpose, so the carousel/card/header glow stayed
-/// visible and re-derived live behind it as the goal moved — the clearest
-/// possible preview of what a new value meant. Matching `StandardBottomSheet`
-/// here gives that up deliberately: every control still applies immediately
-/// rather than behind a Save button, but the live preview-through-glass
-/// effect is gone along with the transparency that made it possible.
+/// Editor for the daily reading goal, opened from the Stats page's Adjust
+/// Goal button. Hosted by textured `StandardBottomSheet`; every control
+/// applies immediately rather than behind a Save button.
 ///
 /// Changing the goal only ever affects today and later — see
 /// `DailyGoalSchedule` for how past days keep the goal they were originally

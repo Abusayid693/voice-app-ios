@@ -22,7 +22,7 @@ struct DayActivity: Identifiable, Equatable {
 
     var meetsGoal: Bool { listenedSeconds >= goalSeconds }
 
-    /// 0...1 progress toward this day's goal — drives the day orb's fill.
+    /// 0...1 progress toward this day's goal — drives the gauge's fill.
     var goalProgress: Double { min(listenedSeconds / goalSeconds, 1) }
 
     /// 0 = no activity, 1...4 = increasing — the contribution graph's
@@ -36,7 +36,7 @@ struct DayActivity: Identifiable, Equatable {
     /// completed). At the default 30-minute goal these land on exactly the
     /// 5/15/30-minute steps this replaced, so nothing shifts for anyone who
     /// never edits the goal. The top bucket is the goal itself, so a
-    /// full-intensity dot and a filled day orb always agree.
+    /// full-intensity dot and a full gauge always agree.
     var intensityLevel: Int {
         guard listenedSeconds >= 1 else { return 0 }
         guard goalSeconds > 0 else { return 4 }
