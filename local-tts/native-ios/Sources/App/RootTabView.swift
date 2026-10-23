@@ -53,6 +53,7 @@ struct ReaderRoute: Identifiable, Hashable {
 /// stack while a reader push replaces the complete tab surface.
 struct RootTabView: View {
     let app: AppEnvironment
+    let onRestartOnboarding: () -> Void
 
     @ObservedObject private var library: LibraryViewModel
     @ObservedObject private var player: BookAudioPlayer
@@ -66,10 +67,12 @@ struct RootTabView: View {
     @State private var isSettingsPresented = false
     @State private var isDocumentPickerPresented = false
     @State private var isShelfDetailPresented = false
+    @State private var shelfDetailBackdropOpacity: CGFloat = 0
     @ScaledMetric(relativeTo: .caption) private var tabRowHeight = AppTabBarMetrics.rowHeight
 
-    init(app: AppEnvironment) {
+    init(app: AppEnvironment, onRestartOnboarding: @escaping () -> Void = {}) {
         self.app = app
+        self.onRestartOnboarding = onRestartOnboarding
         _library = ObservedObject(wrappedValue: app.library)
         _player = ObservedObject(wrappedValue: app.player)
     }
@@ -83,7 +86,11 @@ struct RootTabView: View {
                 && readerRoute == nil
                 && !isShelfDetailPresented
                 && !isDocumentPickerPresented,
-            content: tabs)
+            content: tabs,
+            onRestartOnboarding: {
+                selectedTab = .shelf
+                onRestartOnboarding()
+            })
         .ignoresSafeArea(.container)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .fileImporter(
@@ -103,6 +110,7 @@ struct RootTabView: View {
                             libraryViewModel: library,
                             app: app,
                             isBookDetailPresented: $isShelfDetailPresented,
+                            detailBackdropOpacity: $shelfDetailBackdropOpacity,
                             onPresentSettings: { isSettingsPresented = true },
                             onAddBooks: presentDocumentPicker,
                             onOpenReader: openReader)
@@ -169,6 +177,10 @@ struct RootTabView: View {
             }
         }
         .toolbar(.hidden, for: .tabBar)
+        // Set here as well as through `preferredColorScheme`: that one travels to
+        // the window and back through UIKit's traits a frame or more late, so
+        // the page flipped after the tab bar did. This lands in the same frame.
+        .environment(\.colorScheme, selectedTab.colorScheme)
         .overlay(alignment: .bottom) {
             if readerRoute == nil {
                 bottomChrome
@@ -203,6 +215,10 @@ struct RootTabView: View {
                 }
         }
         .environment(\.colorScheme, selectedTab.colorScheme)
+        // As if beneath the book modal's black backdrop: multiplying by its
+        // complement equals compositing under it, transparent edges included,
+        // where a black overlay would double-dim the backdrop's soft fade.
+        .colorMultiply(Color(white: 1 - shelfDetailBackdropOpacity))
         .allowsHitTesting(!isShelfDetailPresented)
         .accessibilityHidden(isShelfDetailPresented)
     }
@@ -325,7 +341,11 @@ private struct AppTabBar: View {
     private func tabButton(_ tab: AppTab) -> some View {
         let isSelected = selection == tab
         return Button {
-            selection = tab
+            // No animation on the switch itself, so icon colours change in the
+            // same frame as the labels and the page; the bounce runs separately.
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { selection = tab }
             selectionPulse &+= 1
         } label: {
             VStack(spacing: AppTabBarMetrics.labelSpacing) {

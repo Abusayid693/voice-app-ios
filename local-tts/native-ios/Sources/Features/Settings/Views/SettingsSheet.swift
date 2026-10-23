@@ -1,3 +1,4 @@
+import CoreImage
 import Hugeicons
 import LucideSwift
 import SwiftUI
@@ -8,6 +9,7 @@ struct SettingsSheet: View {
     @ObservedObject var viewModel: TTSViewModel
     let previewPlayer: VoicePreviewPlayer
     var onClose: (() -> Void)?
+    var onRestartOnboarding: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var isVoiceLibraryPresented = false
     @State private var isStoragePresented = false
@@ -59,6 +61,16 @@ struct SettingsSheet: View {
                             isAppJourneyPresented = true
                         } label: {
                             row(title: "App Journey", icon: .route)
+                        }
+                        if let onRestartOnboarding {
+                            Button(action: onRestartOnboarding) {
+                                row(title: "Reset onboarding", icon: .route)
+                            }
+                            .accessibilityHint("Temporary test action. Replays the welcome screen.")
+
+                            Text("Temporary onboarding test control")
+                                .appText(.meta)
+                                .padding(.horizontal, 22)
                         }
                     }
                     .buttonStyle(.plain)
@@ -238,6 +250,7 @@ struct SettingsDrawerPresentation<Content: View>: UIViewControllerRepresentable 
     @Binding var isPresented: Bool
     let isEdgeSwipeEnabled: Bool
     let content: Content
+    var onRestartOnboarding: (() -> Void)?
 
     final class Coordinator {
         var previousPresentation: Bool?
@@ -266,21 +279,29 @@ struct SettingsDrawerPresentation<Content: View>: UIViewControllerRepresentable 
         controller.onPresentationChanged = { value in
             if isPresented != value { isPresented = value }
         }
+        controller.onRestartOnboarding = onRestartOnboarding
         controller.updatePresentation(isPresented: isPresented, edgeSwipeEnabled: isEdgeSwipeEnabled)
     }
 
-    static func dismantleUIViewController(_ controller: SettingsDrawerController<Content>, coordinator: ()) {
+    static func dismantleUIViewController(_ controller: SettingsDrawerController<Content>, coordinator: Coordinator) {
         controller.tearDown()
     }
 }
 
+/// How far Home blurs behind the open drawer, in points. Module-level because
+/// a generic type can't hold stored statics.
+private let shelfBlurRadius: CGFloat = 10
+private let shelfBlurContext = CIContext()
+
 final class SettingsDrawerController<Content: View>: UIViewController, UIGestureRecognizerDelegate {
     var onPresentationChanged: ((Bool) -> Void)?
+    var onRestartOnboarding: (() -> Void)?
+    private var restartOnboardingAfterClose = false
 
     private let viewModel: TTSViewModel
     private let previewPlayer: VoicePreviewPlayer
     private let mainController: UIHostingController<Content>
-    /// Carries the scale and the blur. Deliberately **not** the live Home.
+    /// Carries the blur. Deliberately **not** the live Home.
     ///
     /// Transforming a `UIHostingController`'s view changes its frame in window
     /// coordinates, so UIKit recomputes its `safeAreaInsets` — SwiftUI then
@@ -291,13 +312,11 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
     /// snap back to.
     private let scaledSurface = UIView()
     private var shelfSnapshot: UIView?
-    /// A `UIVisualEffectView` rather than SwiftUI's `.blur(radius:)`. The
-    /// modifier re-renders the entire shelf offscreen on every radius change,
-    /// which — driven frame by frame through a display link — is what made the
-    /// drawer stutter. A visual-effect view composites on the GPU and animates
-    /// as a normal property inside the same `UIViewPropertyAnimator` that drives
-    /// the transform, so it scrubs with the gesture for free.
-    private let shelfBlurView = UIVisualEffectView(effect: nil)
+    /// A blurred copy of the Home snapshot, cross-dissolved in over the sharp one.
+    /// Pure blur with no tint: every `UIBlurEffect` is a tinted material (it read
+    /// as a white wash), and dimming one only blends it back over the page.
+    /// Blurring once and scrubbing this view's alpha keeps the gesture cheap.
+    private let shelfBlurView = UIImageView()
     private let backdropButton = UIButton(type: .custom)
     private let panel = UIView()
     private var settingsController: UIHostingController<SettingsSheet>?
@@ -349,6 +368,8 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
         view.addSubview(scaledSurface)
 
         shelfBlurView.isUserInteractionEnabled = false
+        shelfBlurView.contentMode = .scaleToFill
+        shelfBlurView.alpha = 0
         scaledSurface.addSubview(shelfBlurView)
 
         backdropButton.backgroundColor = .clear
@@ -427,7 +448,12 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
         let controller = UIHostingController(rootView: SettingsSheet(
             viewModel: viewModel,
             previewPlayer: previewPlayer,
-            onClose: { [weak self] in self?.close() }))
+            onClose: { [weak self] in self?.close() },
+            onRestartOnboarding: { [weak self] in
+                guard let self, !self.restartOnboardingAfterClose else { return }
+                self.restartOnboardingAfterClose = true
+                self.close()
+            }))
         controller.overrideUserInterfaceStyle = .dark
         controller.view.backgroundColor = .clear
         addChild(controller)
@@ -455,7 +481,8 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+        guard !restartOnboardingAfterClose,
+              let pan = gestureRecognizer as? UIPanGestureRecognizer,
               view.window != nil, mainController.presentedViewController == nil,
               settingsController?.presentedViewController == nil
         else { return false }
@@ -565,11 +592,8 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
     private func applyEndpoint(open: Bool) {
         panel.transform = reduceMotion || open ? .identity : CGAffineTransform(translationX: -panelWidth, y: 0)
         panel.alpha = reduceMotion && !open ? 0 : 1
-        scaledSurface.transform = open && !reduceMotion
-            ? CGAffineTransform(scaleX: 0.96, y: 0.96) : .identity
-        // Animatable inside the property animator, and scrubs with it.
-        shelfBlurView.effect = open && !reduceMotion
-            ? UIBlurEffect(style: .systemUltraThinMaterial) : nil
+        // Home stays full size; only the blur scrubs in with the gesture.
+        shelfBlurView.alpha = open && !reduceMotion ? 1 : 0
     }
 
     @objc private func close() {
@@ -599,6 +623,10 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
         } else {
             scheduleSettingsReset()
             UIAccessibility.post(notification: .screenChanged, argument: nil)
+            if restartOnboardingAfterClose {
+                restartOnboardingAfterClose = false
+                onRestartOnboarding?()
+            }
         }
     }
 
@@ -619,7 +647,7 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
     }
 
     /// Captures Home and hands the capture to `scaledSurface`, which is what
-    /// actually scales and blurs. The live view then holds still underneath at
+    /// actually blurs. The live view then holds still underneath at
     /// full size with its alpha dropped — alpha costs no layout, so its safe
     /// area and scroll position survive the whole interaction untouched.
     private func installShelfSnapshot() {
@@ -633,13 +661,34 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
         snapshot.isUserInteractionEnabled = false
         scaledSurface.insertSubview(snapshot, belowSubview: shelfBlurView)
         shelfSnapshot = snapshot
+        shelfBlurView.image = blurredShelfImage()
         scaledSurface.isHidden = false
         mainController.view.alpha = 0
+    }
+
+    /// Rendered at a quarter of screen scale: the blur hides the resolution, and
+    /// it keeps this one-off render cheap at the start of the gesture.
+    private func blurredShelfImage() -> UIImage? {
+        guard let source = mainController.view else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(source.traitCollection.displayScale / 4, 0.5)
+        let image = UIGraphicsImageRenderer(bounds: source.bounds, format: format).image { _ in
+            source.drawHierarchy(in: source.bounds, afterScreenUpdates: false)
+        }
+        guard let input = CIImage(image: image) else { return nil }
+        // Clamp first, or the blur pulls transparent black in from the edges.
+        let blurred = input.clampedToExtent()
+            .applyingGaussianBlur(sigma: shelfBlurRadius * format.scale)
+            .cropped(to: input.extent)
+        guard let output = shelfBlurContext.createCGImage(blurred, from: input.extent)
+        else { return nil }
+        return UIImage(cgImage: output, scale: format.scale, orientation: .up)
     }
 
     private func teardownShelfSnapshot() {
         shelfSnapshot?.removeFromSuperview()
         shelfSnapshot = nil
+        shelfBlurView.image = nil
         scaledSurface.isHidden = true
         mainController.view.alpha = 1
     }
@@ -672,8 +721,7 @@ final class SettingsDrawerController<Content: View>: UIViewController, UIGesture
         settingsResetWorkItem = nil
         if let drawerPan { view.removeGestureRecognizer(drawerPan) }
         drawerPan = nil
-        scaledSurface.transform = .identity
-        shelfBlurView.effect = nil
+        shelfBlurView.alpha = 0
         teardownShelfSnapshot()
     }
 }

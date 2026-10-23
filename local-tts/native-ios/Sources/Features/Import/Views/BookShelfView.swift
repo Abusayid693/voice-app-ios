@@ -2,6 +2,9 @@ import LucideSwift
 import SwiftUI
 import UIKit
 
+/// The book modal's full dim, shared with the tab bar `RootTabView` draws above it.
+private let shelfDetailBackdropOpacity: CGFloat = 0.28
+
 /// One light material band fading from the top edge; stacked layers read as frosted glass.
 struct ShelfTopBlur: View {
     /// Roughly the status bar; Home's controls now scroll with the content.
@@ -10,6 +13,9 @@ struct ShelfTopBlur: View {
     var body: some View {
         Rectangle()
             .fill(.ultraThinMaterial)
+            .overlay(BookShelfPalette.background.opacity(0.45))
+            // Pinned light: a material follows the inherited scheme and read dark here.
+            .environment(\.colorScheme, .light)
             .mask(
                 LinearGradient(
                     colors: [.black, .black.opacity(0.35), .clear],
@@ -34,6 +40,8 @@ struct BookShelfView<Header: View>: View {
     let pdfImports: PDFImportManager
     let readingStats: ReadingStatsStore
     @Binding var isDetailPresented: Bool
+    /// The modal's dim, published so chrome drawn above the shelf can match it.
+    @Binding var detailBackdropOpacity: CGFloat
     let onOpenBook: (SavedGenerationSummary) -> Void
     /// Starts music-mode playback (`Features/Listening/`) without opening
     /// the reader — unlike `onOpenBook`, this doesn't wait for the modal's
@@ -60,7 +68,14 @@ struct BookShelfView<Header: View>: View {
     /// Full cover dimensions used while a narrow spine unfolds in flight.
     @State private var heroFrames: [UUID: CGRect] = [:]
     @State private var shelfFrames: [Int: CGRect] = [:]
-    @State private var modalPhase: CGFloat = 0
+    // Written inside the same animation transactions as the phase, so the
+    // tab bar's dim animates in step with the modal's own backdrop.
+    @State private var modalPhase: CGFloat = 0 {
+        didSet {
+            detailBackdropOpacity = shelfDetailBackdropOpacity
+                * (reduceMotion && modalPhase > 0 ? 1 : min(max(modalPhase, 0), 1))
+        }
+    }
     @State private var showsModalDetails = false
     @State private var isShelfCoverHidden = false
     @State private var isDismissingDetail = false
@@ -1206,7 +1221,7 @@ private struct BookShelfDetailModal: View, Animatable {
                 ShelfGlassLayer(frames: shelfFrames)
                     .zIndex(metrics.isBehindShelf ? 1 : -1)
 
-                Color.black.opacity(0.28 * metrics.translationProgress)
+                Color.black.opacity(shelfDetailBackdropOpacity * metrics.translationProgress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onDismiss)
@@ -1666,7 +1681,8 @@ private struct ModalCoverGrain: View {
 
     var body: some View {
         Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
-            let spacing: CGFloat = 2.75
+            // Fine and low-contrast so it reads as a soft paper tooth, not speckle.
+            let spacing: CGFloat = 2.4
             let columns = Int(ceil(size.width / spacing))
             let rows = Int(ceil(size.height / spacing))
 
@@ -1675,8 +1691,8 @@ private struct ModalCoverGrain: View {
                     let value = noise(column: column, row: row)
                     let offsetX = CGFloat(value & 0xff) / 255 * spacing
                     let offsetY = CGFloat((value >> 8) & 0xff) / 255 * spacing
-                    let diameter = 0.65 + CGFloat((value >> 16) & 0x3) * 0.22
-                    let opacity = 0.20 + Double((value >> 20) & 0x7) * 0.024
+                    let diameter = 0.5 + CGFloat((value >> 16) & 0x3) * 0.14
+                    let opacity = 0.07 + Double((value >> 20) & 0x7) * 0.011
                     let rect = CGRect(
                         x: CGFloat(column) * spacing + offsetX,
                         y: CGFloat(row) * spacing + offsetY,
@@ -1814,6 +1830,7 @@ private struct GlassBookShelf: View {
             pdfImports: app.pdfImports,
             readingStats: app.readingStats,
             isDetailPresented: .constant(false),
+            detailBackdropOpacity: .constant(0),
             onOpenBook: { _ in },
             onListen: { _ in },
             onProjectUnavailable: { _ in },

@@ -7,6 +7,7 @@ struct ImportHomeView: View {
     @ObservedObject var libraryViewModel: LibraryViewModel
     let app: AppEnvironment
     @Binding var isBookDetailPresented: Bool
+    @Binding var detailBackdropOpacity: CGFloat
     let onPresentSettings: () -> Void
     let onAddBooks: () -> Void
     let onOpenReader: (ReaderRoute) -> Void
@@ -18,6 +19,7 @@ struct ImportHomeView: View {
             pdfImports: app.pdfImports,
             readingStats: app.readingStats,
             isDetailPresented: $isBookDetailPresented,
+            detailBackdropOpacity: $detailBackdropOpacity,
             onOpenBook: { summary in
                 guard let project = libraryViewModel.project(for: summary.id) else { return }
                 onOpenReader(
@@ -99,6 +101,7 @@ struct ImportHomeView: View {
             libraryViewModel: app.library,
             app: app,
             isBookDetailPresented: .constant(false),
+            detailBackdropOpacity: .constant(0),
             onPresentSettings: {},
             onAddBooks: {},
             onOpenReader: { _ in })

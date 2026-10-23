@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Replayable, data-driven product tour. Settings is its only host today;
-/// there is deliberately no first-launch persistence or root-level routing.
+/// Shared product tour; its host owns routing and first-run completion.
 struct AppJourneyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +8,8 @@ struct AppJourneyView: View {
     let steps: [AppJourneyStep]
     private let onClose: (() -> Void)?
     private let onCompletion: (() -> Void)?
+    private let closeAccessibilityLabel: String
+    private let completionAccessibilityHint: String
 
     @State private var currentIndex = 0
     @State private var carouselPosition: CGFloat = 0
@@ -19,16 +20,21 @@ struct AppJourneyView: View {
     init(
         steps: [AppJourneyStep] = AppJourneyStep.appJourney,
         onClose: (() -> Void)? = nil,
-        onCompletion: (() -> Void)? = nil
+        onCompletion: (() -> Void)? = nil,
+        closeAccessibilityLabel: String = "Close App Journey",
+        completionAccessibilityHint: String = "Closes App Journey"
     ) {
         self.steps = steps
         self.onClose = onClose
         self.onCompletion = onCompletion
+        self.closeAccessibilityLabel = closeAccessibilityLabel
+        self.completionAccessibilityHint = completionAccessibilityHint
     }
 
     var body: some View {
         ZStack(alignment: .top) {
-            TexturedDarkBackground(variant: .sidebar)
+            // Plain, matching HomeStart, so the route slide between them is seamless.
+            Color.appBackground
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -142,7 +148,7 @@ struct AppJourneyView: View {
             }
             .buttonStyle(.pressOpacity)
             .modifier(JourneyGlassCircle())
-            .accessibilityLabel("Close App Journey")
+            .accessibilityLabel(closeAccessibilityLabel)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
@@ -177,7 +183,7 @@ struct AppJourneyView: View {
             }
             .buttonStyle(.pressOpacity)
             .disabled(isTransitioning)
-            .accessibilityHint(isLastPage ? "Closes App Journey" : "Shows the next feature")
+            .accessibilityHint(isLastPage ? completionAccessibilityHint : "Shows the next feature")
         }
         .padding(.horizontal, 20)
         .padding(.top, 10)
@@ -202,6 +208,7 @@ struct AppJourneyView: View {
     }
 
     private func continueJourney() {
+        guard isVisible, !isTransitioning else { return }
         if isLastPage {
             finish()
         } else {
@@ -230,6 +237,8 @@ struct AppJourneyView: View {
     }
 
     private func close() {
+        guard isVisible else { return }
+        isVisible = false
         if let onClose {
             onClose()
         } else {
@@ -238,6 +247,8 @@ struct AppJourneyView: View {
     }
 
     private func finish() {
+        guard isVisible else { return }
+        isVisible = false
         if let onCompletion {
             onCompletion()
         } else {
@@ -327,11 +338,13 @@ private struct JourneyPhoneFrame: View {
 
 private struct JourneyCaption: View {
     let step: AppJourneyStep
+    @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 28
 
     var body: some View {
         VStack(spacing: 7) {
             Text(step.title)
-                .font(AppEditorialFont.regular(size: 30, relativeTo: .title))
+                // Same system face as HomeStart's headline.
+                .font(.system(size: titleSize, weight: .medium))
                 .foregroundStyle(Color.appPrimaryText)
 
             Text(step.description)

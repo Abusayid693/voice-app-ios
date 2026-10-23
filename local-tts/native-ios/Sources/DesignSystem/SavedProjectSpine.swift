@@ -59,7 +59,8 @@ struct SavedProjectSpine: View {
     }
 }
 
-private struct SavedProjectSpineArtworkView: View {
+/// Pure shelf artwork, also used for HomeStart's bundled decorative books.
+struct SavedProjectSpineArtworkView: View {
     let coverImage: UIImage?
     let title: String
     let size: CGSize
@@ -68,7 +69,7 @@ private struct SavedProjectSpineArtworkView: View {
         ZStack {
             artwork
             decorativeType
-            clothTexture
+            BookClothTexture()
             spineShading
             edgeDetail
         }
@@ -145,50 +146,6 @@ private struct SavedProjectSpineArtworkView: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private var clothTexture: some View {
-        Canvas { context, canvasSize in
-            var y: CGFloat = 0
-            while y < canvasSize.height {
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: y))
-                line.addLine(to: CGPoint(x: canvasSize.width, y: y))
-                context.stroke(
-                    line,
-                    with: .color(.white.opacity(0.20)),
-                    lineWidth: 0.5)
-                y += 2
-            }
-
-            var x: CGFloat = 0
-            while x < canvasSize.width {
-                var line = Path()
-                line.move(to: CGPoint(x: x, y: 0))
-                line.addLine(to: CGPoint(x: x, y: canvasSize.height))
-                context.stroke(
-                    line,
-                    with: .color(.black.opacity(0.14)),
-                    lineWidth: 0.45)
-                x += 2.5
-            }
-
-            var dotY: CGFloat = 1
-            var row = 0
-            while dotY < canvasSize.height {
-                var dotX: CGFloat = row.isMultiple(of: 2) ? 1 : 2.5
-                while dotX < canvasSize.width {
-                    let dot = CGRect(x: dotX, y: dotY, width: 0.65, height: 0.65)
-                    context.fill(Path(ellipseIn: dot), with: .color(.black.opacity(0.18)))
-                    dotX += 4
-                }
-                dotY += 4
-                row += 1
-            }
-        }
-        .blendMode(.overlay)
-        .opacity(0.72)
-        .allowsHitTesting(false)
     }
 
     private var spineShading: some View {

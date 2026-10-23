@@ -1,20 +1,18 @@
 import SwiftUI
 
-/// The app's opening wordmark: the same white-on-charcoal surface Settings,
-/// Stats and Voice Library use, with "Minimalist Reader" drawn as a
-/// left-to-right ink reveal.
+/// The app's opening wordmark: "Listen" over "here" on the plain app
+/// background, each line drawn as a left-to-right ink reveal.
 ///
 /// Deliberately **not** a gate in front of `RootTabView` — the app root stays
-/// mounted underneath (see `KokoroAneTestApp`), so the shelf's own `.task`
-/// work runs while this is still on screen and the moment the splash clears
-/// is a warm frame rather than a spinner.
+/// mounted underneath (see `AppLaunchView`). On first use, its fade uncovers
+/// HomeStart; after onboarding, it uncovers the already-loaded shelf.
 ///
 /// It owns its whole choreography, including its own fade-out, rather than
 /// the app root running a timer and animating the removal. Two reasons: how
 /// long the ink takes is this view's business, and **a removal animated by
 /// the caller could not be relied on** — the caller's `isSplashVisible` lives
-/// on the `App` struct, where a `.transition` driven by `withAnimation` does
-/// not reliably animate. Fading `opacity` here and only *then* calling
+/// on the `App` struct originally, where a `.transition` driven by `withAnimation`
+/// did not reliably animate. Fading `opacity` here and only *then* calling
 /// `onFinished` means the view is already invisible when it is removed, so
 /// the dismissal looks the same however the caller takes it out of the tree.
 struct SplashView: View {
@@ -40,25 +38,33 @@ struct SplashView: View {
     /// complete immediately — so this is the whole of its on-screen time
     /// before the fade.
     private let reducedMotionHold: TimeInterval = 0.7
+    private let words = ["Listen", "here"]
+    /// Each line's own ink, overlapped so the pair still finishes in `inkDuration`.
+    private var lineDuration: TimeInterval { inkDuration * 0.58 }
 
     var body: some View {
         ZStack {
-            TexturedDarkBackground(variant: .sidebar)
+            // Matches the `LaunchBackground` colour set, so launch hands off seamlessly.
+            Color.appBackground
                 .ignoresSafeArea()
 
-            SignatureText(
-                "Minimalist Reader",
-                isRevealed: isRevealed,
-                color: .appPrimaryText,
-                fontSize: 38,
-                duration: inkDuration,
-                isHeading: true)
-                // The frame, not `fontSize`, is what sets the rendered size:
-                // `SignatureText` scales its cached glyph art to fit whatever
-                // box it is given. `maxWidth` plus real side padding so the
-                // wordmark never reaches the edges on a small phone.
-                .frame(maxWidth: 330)
-                .padding(.horizontal, 28)
+            // `SignatureText` draws one line, so each word is its own; no outer
+            // frame, so both keep their natural size rather than fitting a width.
+            VStack(spacing: 0) {
+                ForEach(Array(words.enumerated()), id: \.offset) { index, word in
+                    SignatureText(
+                        word,
+                        isRevealed: isRevealed,
+                        color: .appPrimaryText,
+                        fontSize: 56,
+                        duration: lineDuration,
+                        delay: Double(index) * (inkDuration - lineDuration))
+                }
+            }
+            .padding(.horizontal, 28)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words.joined(separator: " "))
+            .accessibilityAddTraits(.isHeader)
         }
         .opacity(opacity)
         // Deliberately no `.preferredColorScheme`, unlike About's own use of
