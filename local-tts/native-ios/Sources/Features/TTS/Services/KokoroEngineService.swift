@@ -169,18 +169,26 @@ final class KokoroEngineService {
     /// repeatedly; a second call for the same already-loaded voice returns
     /// immediately once the in-flight task finishes.
     func ensureReady(voice: String, progressHandler: ProgressHandler? = nil) async throws {
-        if let readyTask {
-            try await readyTask.value
-            if preloadedVoice == voice { return }
+        do {
+            if let readyTask {
+                try await readyTask.value
+                if preloadedVoice == voice { return }
+            }
+            let task = Task { [weak self] in
+                guard let self else { return }
+                try await self.ensureModels(progressHandler: progressHandler)
+                try await self.initialize(preloadVoice: voice)
+            }
+            readyTask = task
+            try await task.value
+            preloadedVoice = voice
+        } catch {
+            // A failed init must not stick, or every later call re-throws it
+            // until relaunch; the next caller retries instead.
+            readyTask = nil
+            preloadedVoice = nil
+            throw error
         }
-        let task = Task { [weak self] in
-            guard let self else { return }
-            try await self.ensureModels(progressHandler: progressHandler)
-            try await self.initialize(preloadVoice: voice)
-        }
-        readyTask = task
-        try await task.value
-        preloadedVoice = voice
     }
 
     enum KokoroEngineServiceError: Error {

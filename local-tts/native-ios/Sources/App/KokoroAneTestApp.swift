@@ -16,6 +16,8 @@ struct KokoroAneTestApp: App {
     // two views of it (docs/adr/0013-unified-player.md).
     private let player: BookAudioPlayer
     private let readingStatsTracker: ReadingStatsTracker
+    /// Kokoro is warmed once per process; its models then stay loaded.
+    @State private var isPrewarmScheduled = false
 
     init() {
         libraryViewModel = LibraryViewModel()
@@ -33,6 +35,31 @@ struct KokoroAneTestApp: App {
         Task { await statsStore.closeStaleSessionsAtLaunch() }
     }
 
+    /// Prepares the default voice's engine while the splash plays, so the
+    /// first Play doesn't pay for model loading and ANE specialization.
+    /// Skipped with no books to play, or for a pack that isn't downloaded:
+    /// this must never start a download.
+    private func prewarmKokoroIfNeeded() {
+        guard !isPrewarmScheduled else { return }
+        isPrewarmScheduled = true
+        let voice = viewModel.kokoroVoice
+        Task(priority: .utility) { @MainActor in
+            // Let the splash's first frames render undisturbed.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard
+                UIApplication.shared.applicationState == .active,
+                !libraryViewModel.savedGenerations.isEmpty,
+                let variant = VoiceCatalog.variant(forCode: voice),
+                viewModel.packs.isKokoroPackReady(variant)
+            else {
+                // Allow a later activation to try again.
+                isPrewarmScheduled = false
+                return
+            }
+            await chapterSynthesisService.prewarm(voice: voice)
+        }
+    }
+
     private var appEnvironment: AppEnvironment {
         AppEnvironment(
             tts: viewModel, library: libraryViewModel,
@@ -43,7 +70,8 @@ struct KokoroAneTestApp: App {
     var body: some Scene {
         WindowGroup {
             AppLaunchView(app: appEnvironment)
-            .onChange(of: scenePhase) { _, phase in
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { prewarmKokoroIfNeeded() }
                 if phase == .background {
                     pdfImportManager.applicationDidEnterBackground()
                     // Audio keeps playing once backgrounded and iOS can
