@@ -4,6 +4,15 @@
 
 Import a PDF or EPUB and press play: a natural-sounding voice reads it to you and each word lights up as it's spoken. Everything runs on-device on the Apple Neural Engine, so no text leaves your phone, there's no account, and it works in airplane mode.
 
+> [!TIP]
+> **🎬 See Listen Here in action!**
+>
+> Watch a quick demo showcasing on-device AI inference,
+> real-time word highlighting, continuous audio streaming,
+> and uninterrupted offline playback.
+>
+> **[▶ Watch the Demo](https://www.loom.com/share/8629c8e810bd45a8834615d975cf7879)**
+
 ## Screenshots
 
 <p align="center">
