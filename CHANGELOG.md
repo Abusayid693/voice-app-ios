@@ -31,6 +31,7 @@ All notable changes to this project are documented here. Format loosely follows 
 - Headings, contents entries and list items were read aloud running straight into the paragraph that followed them, because the text handed to the engine collapsed paragraph breaks away entirely and Kokoro takes its prosody from punctuation alone. Each paragraph inside a chunk is now closed off as its own sentence. Applies to books already imported, since nothing about it is persisted
 
 ### Changed
+- My Shelf's empty state now uses the same sliding app-screenshot gallery, reading prompt, and Addison quote as an empty Stats day instead of the generic book icon and PDF-only instructions
 - The first Play after launch starts much faster: Kokoro is prepared quietly while the app opens, whenever there's a book to play and the voice is already downloaded
 - The tab bar is a flat row of three icon-and-label tabs (My Shelf, Tools, Library) sitting directly on the page, coral when selected; switching tabs recolours the bar and the page in the same frame
 - Library's filter pills use interactive Liquid Glass on iOS 26 and retain their existing filled capsule treatment on iOS 18–25

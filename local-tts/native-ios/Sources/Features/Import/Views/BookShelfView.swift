@@ -420,18 +420,31 @@ struct BookShelfView<Header: View>: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            LucideIcon(.book, style: .filled, size: 48, color: BookShelfPalette.secondaryText)
-            Text("No PDF books yet")
-                .font(AppTextStyle.body.font)
-                .foregroundStyle(BookShelfPalette.primaryText)
-            Text("Tap Add Books below to add a PDF to your shelf.")
-                .font(AppTextStyle.label.font)
-                .foregroundStyle(BookShelfPalette.secondaryText)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
+        VStack(spacing: 16) {
+            // Match Stats' empty-day detail with the same shared, continuously
+            // sliding preview of the app in use instead of a generic book icon.
+            ScreenshotMarquee(
+                cardWidth: 76, cardHeight: 165, spacing: 10, cornerRadius: 13,
+                verticalPadding: 26)
+
+            VStack(spacing: 8) {
+                Text("Read something to get stats")
+                    .font(AppTextStyle.rowTitle.font)
+                    .foregroundStyle(BookShelfPalette.primaryText)
+
+                (Text("“Reading is to the mind what exercise is to the body.”")
+                    .italic()
+                    + Text("\n— Joseph Addison")
+                    .foregroundStyle(BookShelfPalette.secondaryText.opacity(0.78)))
+                    .font(AppTextStyle.label.font)
+                    .foregroundStyle(BookShelfPalette.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 28)
+        .offset(y: -40)
     }
 
     private func beginRenamingShelf(_ shelf: Int) {
