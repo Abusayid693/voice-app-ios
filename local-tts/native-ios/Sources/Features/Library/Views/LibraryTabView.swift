@@ -242,28 +242,34 @@ struct LibraryTabView: View {
 
     private var filterPills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(LibraryFilterPill.allPills) { pill in
-                    let isSelected = pill == selectedPill
-                    Button {
-                        select(pill)
-                    } label: {
-                        Text(pill.title)
-                            .font(.system(.subheadline, design: .rounded, weight: .medium))
-                            .foregroundStyle(isSelected ? Color.appBackground : Color.appPrimaryText)
-                            .padding(.horizontal, 17)
-                            .frame(height: 38)
-                            .background(
-                                isSelected ? Color.appPrimaryText : Color.appSecondaryBackground,
-                                in: Capsule())
+            Group {
+                if #available(iOS 26.0, *) {
+                    GlassEffectContainer(spacing: 8) {
+                        filterPillRow
                     }
-                    .buttonStyle(.pressOpacity)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    // A horizontal ScrollView clips effects at its vertical
+                    // viewport. Leave room for interactive Liquid Glass to
+                    // bloom while pressed instead of shaving off its top and
+                    // bottom edges.
+                    .padding(.vertical, 8)
+                } else {
+                    filterPillRow
                 }
             }
             .padding(.horizontal, 20)
         }
         .accessibilityLabel("Library filters")
+    }
+
+    private var filterPillRow: some View {
+        HStack(spacing: 8) {
+            ForEach(LibraryFilterPill.allPills) { pill in
+                LibraryFilterPillButton(
+                    title: pill.title,
+                    isSelected: pill == selectedPill,
+                    action: { select(pill) })
+            }
+        }
     }
 
     private func select(_ pill: LibraryFilterPill) {
@@ -439,6 +445,48 @@ struct LibraryTabView: View {
     }
 }
 
+private struct LibraryFilterPillButton: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            Button(action: action) {
+                label
+                    .foregroundStyle(
+                        isSelected ? Color.appBackground : Color.appPrimaryText)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(
+                isSelected
+                    ? .regular.tint(Color.appPrimaryText).interactive()
+                    : .clear.interactive(),
+                in: Capsule())
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        } else {
+            Button(action: action) {
+                label
+                    .foregroundStyle(
+                        isSelected ? Color.appBackground : Color.appPrimaryText)
+                    .background(
+                        isSelected ? Color.appPrimaryText : Color.appSecondaryBackground,
+                        in: Capsule())
+            }
+            .buttonStyle(.pressOpacity)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(.system(.subheadline, design: .rounded, weight: .medium))
+            .padding(.horizontal, 17)
+            .frame(height: 38)
+            .contentShape(Capsule())
+    }
+}
+
 private struct LibraryBookRow: View {
     let generation: SavedGenerationSummary
     let onOpen: () -> Void
@@ -491,8 +539,8 @@ private struct LibraryBookRow: View {
         }
         .buttonStyle(.plain)
         // A `Button` layered via `.overlay` on another `Button` is hit-tested
-        // above it — the same escape this app's Stats summary card pencil
-        // uses — rather than nesting it inside this Button's own label,
+        // above it — the same escape used by other independently tappable
+        // controls — rather than nesting it inside this Button's own label,
         // where the outer Button would swallow its taps.
         .overlay(alignment: .trailing) {
             Button(action: onMoreOptions) {

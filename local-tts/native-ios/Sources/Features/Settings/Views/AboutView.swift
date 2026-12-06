@@ -27,9 +27,7 @@ struct AboutView: View {
                     // marquee exactly — see `ScreenshotMarquee`'s own doc
                     // comment for why it moved to DesignSystem.
                     ScreenshotMarquee()
-                        .modifier(AboutEntranceReveal(
-                            isVisible: contentRevealed,
-                            delay: 0))
+                        .entranceReveal(isVisible: contentRevealed, delay: 0)
 
                     Text(
                         "Import a PDF, EPUB, or text file and turn it into a calm "
@@ -43,16 +41,12 @@ struct AboutView: View {
                     .frame(maxWidth: 560)
                     .padding(.horizontal, 28)
                     .padding(.top, 42)
-                    .modifier(AboutEntranceReveal(
-                        isVisible: contentRevealed,
-                        delay: 0.10))
+                    .entranceReveal(isVisible: contentRevealed, delay: 0.10)
 
                     makerNote
                         .padding(.horizontal, 24)
                         .padding(.top, 28)
-                        .modifier(AboutEntranceReveal(
-                            isVisible: contentRevealed,
-                            delay: 0.20))
+                        .entranceReveal(isVisible: contentRevealed, delay: 0.20)
 
                     SignatureText(
                         "Rehan Chouhdury",
@@ -70,16 +64,12 @@ struct AboutView: View {
                         .font(.system(size: 13, weight: .medium, design: .rounded))
                         .foregroundStyle(BookShelfPalette.secondaryText.opacity(0.82))
                         .padding(.top, 20)
-                        .modifier(AboutEntranceReveal(
-                            isVisible: contentRevealed,
-                            delay: 0.40))
+                        .entranceReveal(isVisible: contentRevealed, delay: 0.40)
 
                     feedbackButton
                         .padding(.horizontal, 24)
                         .padding(.top, 18)
-                        .modifier(AboutEntranceReveal(
-                            isVisible: contentRevealed,
-                            delay: 0.50))
+                        .entranceReveal(isVisible: contentRevealed, delay: 0.50)
                 }
                 .padding(.top, 72)
                 .padding(.bottom, 36)
@@ -171,25 +161,6 @@ struct AboutView: View {
         if let url = components?.url {
             openURL(url)
         }
-    }
-}
-
-private struct AboutEntranceReveal: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isVisible: Bool
-    let delay: TimeInterval
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(reduceMotion || isVisible ? 1 : 0)
-            .offset(y: reduceMotion || isVisible ? 0 : 14)
-            .animation(
-                isVisible && !reduceMotion
-                    ? .easeOut(duration: 0.44).delay(delay)
-                    : nil,
-                value: isVisible)
-            .allowsHitTesting(reduceMotion || isVisible)
-            .accessibilityHidden(!reduceMotion && !isVisible)
     }
 }
 

@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// Code-native counterparts to the four tab icons. Outline and selected
+/// Code-native counterparts to the three tab icons. Outline and selected
 /// artwork share the same 24×24 geometry, so selection changes the treatment
 /// without substituting a different symbol or changing its layout bounds.
 enum TabNavigationIconKind: Hashable {
     case shelf
     case tools
     case library
-    case stats
 }
 
 struct TabNavigationIcon: View {
@@ -15,7 +14,6 @@ struct TabNavigationIcon: View {
     let isSelected: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var continuousRotation: Double = 0
 
     var body: some View {
         ZStack {
@@ -31,29 +29,8 @@ struct TabNavigationIcon: View {
             }
             .opacity(isSelected ? 1 : 0)
         }
-        .rotationEffect(.degrees(kind == .stats ? continuousRotation : 0))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: isSelected)
-        .task(id: reduceMotion) {
-            startContinuousRotation()
-        }
         .accessibilityHidden(true)
-    }
-
-    @MainActor
-    private func startContinuousRotation() {
-        guard kind == .stats, !reduceMotion else {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { continuousRotation = 0 }
-            return
-        }
-
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { continuousRotation = 0 }
-        withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) {
-            continuousRotation = 360
-        }
     }
 
     private var outlineStyle: StrokeStyle {
@@ -82,11 +59,6 @@ struct TabNavigationIcon: View {
             context.stroke(Self.libraryBasket, with: .foreground, style: outlineStyle)
             context.stroke(Self.libraryUpperHandle, with: .foreground, style: outlineStyle)
             context.stroke(Self.libraryLowerHandle, with: .foreground, style: outlineStyle)
-
-        case .stats:
-            for segment in Self.statsSegments {
-                context.stroke(segment, with: .foreground, style: outlineStyle)
-            }
         }
     }
 
@@ -114,11 +86,6 @@ struct TabNavigationIcon: View {
             let selectedHandle = StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)
             context.stroke(Self.libraryUpperHandle, with: .foreground, style: selectedHandle)
             context.stroke(Self.libraryLowerHandle, with: .foreground, style: selectedHandle)
-
-        case .stats:
-            for segment in Self.statsSegments {
-                context.stroke(segment, with: .foreground, style: outlineStyle)
-            }
         }
     }
 
@@ -272,24 +239,12 @@ struct TabNavigationIcon: View {
         return path
     }
 
-    private static var statsSegments: [Path] {
-        stride(from: 0.0, to: 360.0, by: 45.0).map { start in
-            var path = Path()
-            path.addArc(
-                center: CGPoint(x: 12, y: 12),
-                radius: 9.5,
-                startAngle: .degrees(start + 5),
-                endAngle: .degrees(start + 31),
-                clockwise: false)
-            return path
-        }
-    }
 }
 
 #Preview {
     HStack(spacing: 20) {
         ForEach(
-            [TabNavigationIconKind.shelf, .tools, .library, .stats],
+            [TabNavigationIconKind.shelf, .tools, .library],
             id: \.self
         ) { kind in
             VStack(spacing: 12) {

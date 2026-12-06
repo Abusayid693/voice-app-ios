@@ -1,7 +1,7 @@
 import Foundation
 
-/// Loads and aggregates reading sessions for the day orb carousel,
-/// contribution graph, and day detail. The only `ObservableObject` in this
+/// Loads and aggregates reading sessions for today's gauge, the year graph,
+/// the streak and day detail. The only `ObservableObject` in this
 /// feature — everything below it (`ReadingStatsStore`/
 /// `ReadingStatsStorageActor`) is plain/actor-isolated, so this is also the
 /// only place `@Published` state exists here.
@@ -11,39 +11,14 @@ import Foundation
 /// by the background actor.
 @MainActor
 final class ReadingStatsViewModel: ObservableObject {
-    /// Every day in the rolling window, oldest first, today last. Seeded
-    /// synchronously with zero-activity placeholders so the carousel/graph
-    /// have their real, final item count on the very first frame — without
-    /// this, `days` started `[]` and everything below it visibly popped in
-    /// once the async `reload()` resolved.
+    /// Every day in the rolling window, oldest first, today last. Seeded with
+    /// zero-activity placeholders so nothing pops in once `reload()` resolves.
     @Published private(set) var days: [DayActivity] = []
-    @Published private(set) var isLoading = false
     @Published private(set) var selectedDayDetail: DayDetail?
-    /// The day orb carousel's centred day — settable directly (the carousel
-    /// binds to it), unlike every other published property here. Defaults to
-    /// today; `reload()` never resets it, so switching tabs away and back
-    /// doesn't lose where the user was sliding.
-    ///
-    /// `didSet` is the one funnel every selection path (the carousel
-    /// settling, a graph dot tap) already writes through — see
-    /// `ContributionGraphView`'s own doc comment on why both exist only to
-    /// move this one value — so it's the single correct place to fire the
-    /// completed-day feedback, rather than duplicating the check at each
-    /// call site. Assigning the initial value inside `init` below does not
-    /// trigger this — Swift doesn't run property observers for a value set
-    /// during its own type's initializer — so the feedback never fires on
-    /// first launch/tab switch, only on a real user-driven change.
-    @Published var selectedDay: Date {
-        didSet {
-            guard oldValue != selectedDay else { return }
-            guard let activity = selectedDayActivity, activity.meetsGoal else { return }
-            DayCompletionFeedback.play()
-        }
-    }
     /// Consecutive goal-met days ending at (or just before, if today hasn't
     /// met it yet) today. Computed purely over `days`, so it's capped by
-    /// `windowMonths` — a 200-day streak inside a 6-month window reports as
-    /// at most ~184. Widening the cap means widening the fetch.
+    /// `windowMonths` — a 400-day streak inside a 12-month window reports as
+    /// at most ~366. Widening the cap means widening the fetch.
     @Published private(set) var currentStreak: Int = 0
     /// Dated history of goal edits — see `DailyGoalSchedule` for why this
     /// isn't one current number. Published so the editor's own displayed
@@ -53,25 +28,19 @@ final class ReadingStatsViewModel: ObservableObject {
     private let store: ReadingStatsStore
     private let calendar: Calendar
 
-    /// How far back the carousel and graph both reach. One number drives
-    /// both, per the user's own request that they cover the same period.
-    private static let windowMonths = 6
+    /// How far back the graph reaches, and so how far the streak can count.
+    private static let windowMonths = 12
 
     init(store: ReadingStatsStore, calendar: Calendar = .current) {
         self.store = store
         self.calendar = calendar
         goalSchedule = DailyGoalStore.load()
-        selectedDay = calendar.startOfDay(for: Date())
-        // Seeded here rather than as a property default so it can use the
-        // *injected* calendar and the loaded schedule. It still runs before
-        // any view reads `days`, which is the point of seeding at all: the
-        // carousel and graph get their real, final item count on the first
-        // frame instead of popping in once `reload()` resolves.
+        // Seeded here so it uses the injected calendar before `reload()` resolves.
         days = Self.emptyWindowDays(calendar: calendar, schedule: goalSchedule)
     }
 
     /// The goal that applies to today — what the editor opens on and what
-    /// the summary card shows alongside minutes read.
+    /// the minutes display's goal action shows.
     var currentGoalMinutes: Int {
         goalSchedule.goalMinutes(on: calendar.startOfDay(for: Date()))
     }
@@ -98,19 +67,10 @@ final class ReadingStatsViewModel: ObservableObject {
         currentStreak = Self.computeStreak(days, calendar: calendar)
     }
 
-    /// The `DayActivity` for `selectedDay`, if that day falls inside the
-    /// loaded window (it always should — `selectedDay` is only ever set to a
-    /// day the carousel actually rendered).
-    var selectedDayActivity: DayActivity? {
-        days.first { calendar.isDate($0.day, inSameDayAs: selectedDay) }
-    }
-
     /// Every day in the rolling window ending today. The range is
     /// calendar-based rather than a fixed day count, so month lengths and
     /// daylight-saving transitions remain correct.
     func reload() async {
-        isLoading = true
-        defer { isLoading = false }
         guard let range = Self.windowRange(calendar: calendar) else { return }
         let windowDays = Self.daysInWindow(calendar: calendar)
         guard !windowDays.isEmpty else { return }
@@ -195,8 +155,13 @@ final class ReadingStatsViewModel: ObservableObject {
     }
 
     func selectDay(_ day: Date) async {
+        selectedDayDetail = await detail(for: day)
+    }
+
+    /// `selectDay` without publishing, for a caller that owns which day is open.
+    func detail(for day: Date) async -> DayDetail? {
         let dayStart = calendar.startOfDay(for: day)
-        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return }
+        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
         let sessions = await store.sessions(from: dayStart, to: dayEnd)
 
         let byProject = Dictionary(grouping: sessions, by: \.projectID)
@@ -212,7 +177,7 @@ final class ReadingStatsViewModel: ObservableObject {
             }
             .sorted { $0.listenedSeconds > $1.listenedSeconds }
 
-        selectedDayDetail = DayDetail(
+        return DayDetail(
             day: dayStart,
             totalListenedSeconds: sessions.reduce(0) { $0 + $1.listenedSeconds },
             totalPagesCompleted: sessions.filter(\.pageCompleted).count,

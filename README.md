@@ -16,10 +16,10 @@ Import a PDF or EPUB and press play: a natural-sounding voice reads it to you an
 ## Screenshots
 
 <p align="center">
-  <img src=".github/screenshots/app-stack.png" width="640" alt="My Shelf, Library, Read Along, Lock Screen and Reading Stats screens, fanned in a stack">
+  <img src=".github/screenshots/app-stack.png" width="640" alt="Voice Library, Reader, Tools, My Shelf, Playback Speed, Pages and Now Playing screens arranged around the centered My Shelf screen">
 </p>
 
-<p align="center"><sub>Lock Screen · Library · <b>My Shelf</b> · Read Along · Reading Stats</sub></p>
+<p align="center"><sub>Voice Library · Reader · Tools · <b>My Shelf</b> · Playback Speed · Pages · Now Playing</sub></p>
 
 ## Why not Speechify or ElevenLabs?
 

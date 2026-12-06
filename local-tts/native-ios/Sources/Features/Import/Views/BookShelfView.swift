@@ -2,19 +2,20 @@ import LucideSwift
 import SwiftUI
 import UIKit
 
-/// Progressive blur under Home's floating header controls: one
-/// `.ultraThinMaterial` band whose gradient mask starts fading immediately,
-/// so the softening is strongest behind the icons and gone well before the
-/// shelf title. Deliberately a single light layer — stacked materials read
-/// as an opaque frosted panel rather than a gentle edge. Shelf content
-/// scrolls underneath it.
+/// The book modal's full dim, shared with the tab bar `RootTabView` draws above it.
+private let shelfDetailBackdropOpacity: CGFloat = 0.28
+
+/// One light material band fading from the top edge; stacked layers read as frosted glass.
 struct ShelfTopBlur: View {
-    /// Roughly the status bar plus `BookShelfView.headerControlsInset`.
-    var height: CGFloat = 104
+    /// Roughly the status bar; Home's controls now scroll with the content.
+    var height: CGFloat = 64
 
     var body: some View {
         Rectangle()
             .fill(.ultraThinMaterial)
+            .overlay(BookShelfPalette.background.opacity(0.45))
+            // Pinned light: a material follows the inherited scheme and read dark here.
+            .environment(\.colorScheme, .light)
             .mask(
                 LinearGradient(
                     colors: [.black, .black.opacity(0.35), .clear],
@@ -30,7 +31,7 @@ struct ShelfTopBlur: View {
 /// A focused, cover-led view of newly imported PDF projects. It deliberately
 /// reads the existing LibraryViewModel index rather than maintaining another
 /// book collection or copying reader-page content.
-struct BookShelfView: View {
+struct BookShelfView<Header: View>: View {
     @ObservedObject var library: LibraryViewModel
     @StateObject private var shelfLayout = BookShelfLayoutStore()
     /// Publishes structural additions/removals only. Each import tile observes
@@ -39,6 +40,8 @@ struct BookShelfView: View {
     let pdfImports: PDFImportManager
     let readingStats: ReadingStatsStore
     @Binding var isDetailPresented: Bool
+    /// The modal's dim, published so chrome drawn above the shelf can match it.
+    @Binding var detailBackdropOpacity: CGFloat
     let onOpenBook: (SavedGenerationSummary) -> Void
     /// Starts music-mode playback (`Features/Listening/`) without opening
     /// the reader — unlike `onOpenBook`, this doesn't wait for the modal's
@@ -50,6 +53,8 @@ struct BookShelfView: View {
     /// `RootTabView`'s player decides, rather than this view subscribing to
     /// playback state it never renders.
     let onProjectUnavailable: (UUID) -> Void
+    /// Home's controls, scrolled with the shelf rather than pinned over it.
+    @ViewBuilder let header: () -> Header
 
     @State private var selectedBook: SavedGenerationSummary?
     // Fraction of pages completed for the currently-open book's detail
@@ -63,7 +68,14 @@ struct BookShelfView: View {
     /// Full cover dimensions used while a narrow spine unfolds in flight.
     @State private var heroFrames: [UUID: CGRect] = [:]
     @State private var shelfFrames: [Int: CGRect] = [:]
-    @State private var modalPhase: CGFloat = 0
+    // Written inside the same animation transactions as the phase, so the
+    // tab bar's dim animates in step with the modal's own backdrop.
+    @State private var modalPhase: CGFloat = 0 {
+        didSet {
+            detailBackdropOpacity = shelfDetailBackdropOpacity
+                * (reduceMotion && modalPhase > 0 ? 1 : min(max(modalPhase, 0), 1))
+        }
+    }
     @State private var showsModalDetails = false
     @State private var isShelfCoverHidden = false
     @State private var isDismissingDetail = false
@@ -96,9 +108,6 @@ struct BookShelfView: View {
     @State private var renameShelfRequest: ShelfRenameRequest?
     @Environment(\.scenePhase) private var scenePhase
     private let arrangeLiftDistance: CGFloat = 18
-    /// Height of `ImportHomeView`'s floating header controls (4pt top pad +
-    /// a 44pt tap target), reserved at the top of the scroll content.
-    static let headerControlsInset: CGFloat = 48
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var completedBooks: [SavedGenerationSummary] {
@@ -161,9 +170,9 @@ struct BookShelfView: View {
                     // scroll host can composite away. This preserves its
                     // visibility while letting it scroll with the shelf.
                     ZStack(alignment: .top) {
-                        ShelfHeaderTextureBackdrop()
-
                         VStack(spacing: 0) {
+                            header()
+
                             shelfHeader
 
                             if shelfEntries.isEmpty {
@@ -173,14 +182,8 @@ struct BookShelfView: View {
                                 shelf(for: geometry.size.width)
                             }
                         }
-                        // Home draws its Settings/avatar controls as a floating
-                        // overlay rather than a navigation bar (see
-                        // ImportHomeView.headerControls), so the shelf reserves
-                        // that height itself instead of inheriting a bar inset.
-                        .padding(
-                            .top,
-                            geometry.safeAreaInsets.top + Self.headerControlsInset
-                        )
+                        // No nav bar, so the shelf clears the status bar itself.
+                        .padding(.top, geometry.safeAreaInsets.top)
                         // Native tab chrome and the optional global player
                         // arrive through RootTabView's safe-area inset. Only
                         // retain the Shelf's normal content breathing room.
@@ -417,18 +420,31 @@ struct BookShelfView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            LucideIcon(.book, style: .filled, size: 48, color: BookShelfPalette.secondaryText)
-            Text("No PDF books yet")
-                .font(AppTextStyle.body.font)
-                .foregroundStyle(BookShelfPalette.primaryText)
-            Text("Tap Add Books below to add a PDF to your shelf.")
-                .font(AppTextStyle.label.font)
-                .foregroundStyle(BookShelfPalette.secondaryText)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
+        VStack(spacing: 16) {
+            // Match Stats' empty-day detail with the same shared, continuously
+            // sliding preview of the app in use instead of a generic book icon.
+            ScreenshotMarquee(
+                cardWidth: 76, cardHeight: 165, spacing: 10, cornerRadius: 13,
+                verticalPadding: 26)
+
+            VStack(spacing: 8) {
+                Text("Read something to get stats")
+                    .font(AppTextStyle.rowTitle.font)
+                    .foregroundStyle(BookShelfPalette.primaryText)
+
+                (Text("“Reading is to the mind what exercise is to the body.”")
+                    .italic()
+                    + Text("\n— Joseph Addison")
+                    .foregroundStyle(BookShelfPalette.secondaryText.opacity(0.78)))
+                    .font(AppTextStyle.label.font)
+                    .foregroundStyle(BookShelfPalette.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 28)
+        .offset(y: -40)
     }
 
     private func beginRenamingShelf(_ shelf: Int) {
@@ -829,72 +845,7 @@ struct BookShelfView: View {
     }
 }
 
-/// Fine black paper grain behind the top 200pt of the shelf. The texture is
-/// deterministic and fades into the page instead of ending on a hard edge.
-private struct ShelfHeaderTextureBackdrop: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color.black.opacity(0.045),
-                    Color.black.opacity(0.018),
-                    .clear,
-                ],
-                startPoint: .top,
-                endPoint: .bottom)
-
-            Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
-                let spacing: CGFloat = 2.4
-                let columns = Int(ceil(size.width / spacing))
-                let rows = Int(ceil(size.height / spacing))
-
-                for row in 0..<rows {
-                    for column in 0..<columns {
-                        let value = noise(column: column, row: row)
-                        let diameter = 0.42 + CGFloat((value >> 16) & 0x3) * 0.16
-                        let rect = CGRect(
-                            x: CGFloat(column) * spacing + CGFloat(value & 0xff) / 255 * spacing,
-                            y: CGFloat(row) * spacing + CGFloat((value >> 8) & 0xff) / 255 * spacing,
-                            width: diameter,
-                            height: diameter)
-                        let opacity = 0.035 + Double((value >> 20) & 0x7) * 0.006
-                        context.fill(
-                            Path(ellipseIn: rect),
-                            with: .color(Color.black.opacity(opacity)))
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 200)
-        .clipped()
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.58),
-                    .init(color: .black.opacity(0.72), location: 0.74),
-                    .init(color: .clear, location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func noise(column: Int, row: Int) -> UInt64 {
-        var value = UInt64(0xD1B54A32D192ED03)
-            ^ UInt64(column) &* 73_856_093
-            ^ UInt64(row) &* 19_349_663
-        value ^= value >> 13
-        value &*= 1_274_126_177
-        return value ^ (value >> 16)
-    }
-}
-
-/// A restrained, decorative echo of the newest covers. It remains layered
-/// above the paper texture and behind the title, preserving the original
-/// Shelf header.
+/// A decorative echo of the newest covers behind the title.
 private struct ShelfHeaderBackdrop: View {
     let books: [SavedGenerationSummary]
 
@@ -1283,7 +1234,7 @@ private struct BookShelfDetailModal: View, Animatable {
                 ShelfGlassLayer(frames: shelfFrames)
                     .zIndex(metrics.isBehindShelf ? 1 : -1)
 
-                Color.black.opacity(0.28 * metrics.translationProgress)
+                Color.black.opacity(shelfDetailBackdropOpacity * metrics.translationProgress)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onDismiss)
@@ -1743,7 +1694,8 @@ private struct ModalCoverGrain: View {
 
     var body: some View {
         Canvas(opaque: false, colorMode: .linear, rendersAsynchronously: true) { context, size in
-            let spacing: CGFloat = 2.75
+            // Fine and low-contrast so it reads as a soft paper tooth, not speckle.
+            let spacing: CGFloat = 2.4
             let columns = Int(ceil(size.width / spacing))
             let rows = Int(ceil(size.height / spacing))
 
@@ -1752,8 +1704,8 @@ private struct ModalCoverGrain: View {
                     let value = noise(column: column, row: row)
                     let offsetX = CGFloat(value & 0xff) / 255 * spacing
                     let offsetY = CGFloat((value >> 8) & 0xff) / 255 * spacing
-                    let diameter = 0.65 + CGFloat((value >> 16) & 0x3) * 0.22
-                    let opacity = 0.20 + Double((value >> 20) & 0x7) * 0.024
+                    let diameter = 0.5 + CGFloat((value >> 16) & 0x3) * 0.14
+                    let opacity = 0.07 + Double((value >> 20) & 0x7) * 0.011
                     let rect = CGRect(
                         x: CGFloat(column) * spacing + offsetX,
                         y: CGFloat(row) * spacing + offsetY,
@@ -1891,8 +1843,10 @@ private struct GlassBookShelf: View {
             pdfImports: app.pdfImports,
             readingStats: app.readingStats,
             isDetailPresented: .constant(false),
+            detailBackdropOpacity: .constant(0),
             onOpenBook: { _ in },
             onListen: { _ in },
-            onProjectUnavailable: { _ in })
+            onProjectUnavailable: { _ in },
+            header: { EmptyView() })
     }
 }

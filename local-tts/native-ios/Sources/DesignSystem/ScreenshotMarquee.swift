@@ -5,9 +5,9 @@ import UIKit
 /// screenshots. Built for About's opening visual (`AboutView.swift`) and
 /// promoted here once Stats' empty-day detail needed the identical marquee
 /// at a smaller size — see CLAUDE.md's `Shared/` guidance: promote on a real
-/// second consumer, not preemptively. Every sizing knob is a parameter with
-/// About's own original values as the defaults, so that call site is
-/// unchanged.
+/// second consumer, not preemptively. My Shelf's empty state now uses that
+/// same compact treatment too. Every sizing knob is a parameter with About's
+/// own original values as the defaults, so that call site is unchanged.
 ///
 /// A `UIViewRepresentable` over a `CABasicAnimation`, not a SwiftUI
 /// `TimelineView`: the strip never stops for as long as the view is visible,

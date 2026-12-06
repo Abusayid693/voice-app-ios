@@ -1,104 +1,68 @@
 import SwiftUI
 
-/// The retained Stats tab root: a day orb carousel (one glowing sphere per
-/// day, brightness toward the 30-min daily goal), the selected day's date
-/// and minutes, a streak/time-read summary card that opens that day's
-/// detail, and a 6-month contribution graph below a section title.
-///
-/// The whole top half of the page describes **one selected day** —
-/// `ReadingStatsViewModel.selectedDay` — which the carousel, caption, and
-/// summary card all read from and the carousel/graph can both move. See
-/// `ReadingStatsViewModel` for how that day's numbers and the streak are
-/// derived (SwiftData has no raw `GROUP BY`, so the day-bucketing happens
-/// here in Swift over rows already filtered by the background actor).
+/// Today's goal progress, presented full-screen from My Shelf's header; the
+/// calendar button swaps the content for `ReadingHistoryView` in place.
 struct ReadingStatsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.openURL) private var openURL
     @StateObject private var viewModel: ReadingStatsViewModel
-    @State private var contentRevealed = false
     @State private var isGoalSheetPresented = false
-    let refreshToken: Int
-    let isActive: Bool
+    @State private var page: Page = .today
+    @State private var isContentRevealed = false
+    /// Owned here: the page swap removes the gauge, which would replay its entrance.
+    @State private var hasPlayedGaugeEntrance = false
+
+    private enum Page { case today, history }
     let coverURL: (UUID) -> URL?
+    let onClose: () -> Void
 
     init(
         readingStats: ReadingStatsStore,
-        refreshToken: Int = 0,
-        isActive: Bool = true,
-        coverURL: @escaping (UUID) -> URL? = { _ in nil }
+        coverURL: @escaping (UUID) -> URL? = { _ in nil },
+        onClose: @escaping () -> Void = {}
     ) {
         _viewModel = StateObject(wrappedValue: ReadingStatsViewModel(store: readingStats))
-        self.refreshToken = refreshToken
-        self.isActive = isActive
         self.coverURL = coverURL
+        self.onClose = onClose
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                TexturedDarkBackground(variant: .topGlow(intensity: selectedDayProgress))
-                    .ignoresSafeArea()
-                    .animation(
-                        reduceMotion ? nil : .easeInOut(duration: 0.35), value: selectedDayProgress)
+        ZStack {
+            Color.appBackground
+                .ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: AppSpacing.betweenSections) {
-                        VStack(spacing: 18) {
-                            DayOrbCarousel(
-                                days: viewModel.days, selectedDay: $viewModel.selectedDay,
-                                isRevealed: contentRevealed)
-                                // Cancels the VStack's own 20pt horizontal
-                                // inset below, so the carousel's scroll
-                                // viewport reaches the physical screen edges
-                                // — every other section keeps the margin,
-                                // only this one bleeds. `DayOrbCarousel`
-                                // insets its own content by half an item
-                                // width via `contentMargins`, which is what
-                                // actually keeps the first/last orb centered
-                                // rather than flush against the edge.
-                                .padding(.horizontal, -20)
-
-                            selectedDayCaption
-                                .modifier(StatsEntranceReveal(isVisible: contentRevealed, delay: 0.16))
-                        }
-
-                        StatsSummaryCard(
-                            streak: viewModel.currentStreak,
-                            minutes: Int((viewModel.selectedDayActivity?.listenedSeconds ?? 0) / 60),
-                            goalMinutes: viewModel.currentGoalMinutes,
-                            action: { Task { await viewModel.selectDay(viewModel.selectedDay) } },
-                            onEditGoal: { isGoalSheetPresented = true })
-                        .modifier(StatsEntranceReveal(isVisible: contentRevealed, delay: 0.22))
-
-                        monthsGraphSection
-                            .modifier(StatsEntranceReveal(isVisible: contentRevealed, delay: 0.28))
-
-                        suggestionsFooter
-                            .modifier(StatsEntranceReveal(isVisible: contentRevealed, delay: 0.34))
+            VStack(spacing: 0) {
+                Group {
+                    switch page {
+                    case .today: todayPage
+                    case .history:
+                        ReadingHistoryView(
+                            days: viewModel.days,
+                            currentStreak: viewModel.currentStreak,
+                            coverURL: coverURL,
+                            loadDetail: { await viewModel.detail(for: $0) })
+                            .padding(.top, 56)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 50)
-                    .padding(.bottom, 60)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+
+                actions
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 12)
+                    .entranceReveal(isVisible: isContentRevealed, delay: 0.18)
             }
-            .toolbar(.hidden, for: .navigationBar)
+        }
+        .overlay(alignment: .top) {
+            headerBar
+                .entranceReveal(isVisible: isContentRevealed, delay: 0.04)
         }
         .preferredColorScheme(.dark)
-        .task(id: refreshToken) { await viewModel.reload() }
-        .task(id: EntranceTrigger(isActive: isActive, refreshToken: refreshToken, reduceMotion: reduceMotion)) {
-            resetEntrance()
-            guard isActive else { return }
-            if !reduceMotion {
-                // Commit the hidden starting pose before animating the retained tab.
-                do { try await Task.sleep(for: .milliseconds(100)) }
-                catch { return }
-            }
+        .task {
+            // The load supplies the frame the staggered reveal animates from.
+            await viewModel.reload()
             guard !Task.isCancelled else { return }
-            contentRevealed = true
+            isContentRevealed = true
         }
-        .onDisappear { resetEntrance() }
         .sheet(
             item: Binding(
                 get: { viewModel.selectedDayDetail },
@@ -113,152 +77,151 @@ struct ReadingStatsView: View {
         }
     }
 
-    private struct EntranceTrigger: Equatable {
-        let isActive: Bool
-        let refreshToken: Int
-        let reduceMotion: Bool
-    }
+    private var todayPage: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 20)
 
-    /// Drives `.topGlow`'s own intensity — the header's orange brightens and
-    /// dims with the exact same number the centred orb's fill does, so the
-    /// background reads as the same measurement rather than a second,
-    /// unrelated one.
-    private var selectedDayProgress: Double {
-        viewModel.selectedDayActivity?.goalProgress ?? 0
-    }
-
-    private func resetEntrance() {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { contentRevealed = false }
-    }
-
-    private static let selectedDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "EEEE, d MMM"
-        return formatter
-    }()
-
-    private var selectedDayCaption: some View {
-        return VStack(spacing: 2) {
-            Text(selectedDayTitle)
-                .appText(.sectionTitle)
-                // Whole-string crossfade — the date changes to an unrelated
-                // string, so there's nothing for `.numericText()` to roll.
-                .contentTransition(.opacity)
-            Text("Daily Stats")
-                .appText(.label)
-        }
-        .frame(maxWidth: .infinity)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: viewModel.selectedDay)
-    }
-
-    private var selectedDayTitle: String {
-        let calendar = Calendar.autoupdatingCurrent
-        if calendar.isDateInToday(viewModel.selectedDay) {
-            return "Today"
-        }
-        if calendar.isDateInYesterday(viewModel.selectedDay) {
-            return "Yesterday"
-        }
-        return Self.selectedDayFormatter.string(from: viewModel.selectedDay)
-    }
-
-    private var monthsGraphSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Last 6 months")
-                .font(AppEditorialFont.regular(size: 20, relativeTo: .title3))
-                .foregroundStyle(Color.appPrimaryText)
-
-            if viewModel.days.isEmpty {
-                emptyState
-            } else {
-                ContributionGraphView(
-                    days: viewModel.days, selectedDay: viewModel.selectedDay,
-                    isRevealed: contentRevealed, rowDelayBase: 0.34
-                ) { day in
-                    viewModel.selectedDay = day
-                }
-            }
-        }
-        .padding(20)
-        .background(Color.appSecondaryBackground, in: RoundedRectangle(cornerRadius: 24))
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Text("No reading activity yet")
-                .appText(.body)
-            Text("Finish listening to a page and it'll show up here.")
-                .appText(.label)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-    }
-
-    private var suggestionsFooter: some View {
-        // Negative spacing pulls the visible label into the button's 38pt
-        // touch frame rather than shrinking that target just to reduce the
-        // optical gap between the two lines.
-        VStack(spacing: -6) {
-            Text("Can't find what you're looking for?")
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(Color.appPrimaryText.opacity(0.86))
-                .multilineTextAlignment(.center)
-
-            Button(action: openSuggestionEmail) {
-                HStack(spacing: 10) {
-                    Image(systemName: "lightbulb")
-                        .font(.system(size: 14, weight: .regular))
-                    Text("Send us suggestions")
-                        .font(.system(size: 14, weight: .regular))
-                }
-                .foregroundStyle(Color.tabInactiveDark)
-                .frame(minHeight: 38)
-                .contentShape(Rectangle())
+            Button {
+                Task { await viewModel.selectDay(Date()) }
+            } label: {
+                DailyGoalGauge(
+                    progress: todayActivity?.goalProgress ?? 0,
+                    listenedSeconds: todayActivity?.listenedSeconds ?? 0,
+                    goalMinutes: viewModel.currentGoalMinutes,
+                    hasPlayedEntrance: $hasPlayedGaugeEntrance)
             }
             .buttonStyle(.pressOpacity)
-            .accessibilityHint("Opens your mail app")
+            .accessibilityHint("Opens what you read today")
+            .entranceReveal(isVisible: isContentRevealed, delay: 0)
+
+            Divider()
+                .overlay(Color.appPrimaryText.opacity(0.12))
+                .padding(.horizontal, 24)
+                .padding(.top, 28)
+                .entranceReveal(isVisible: isContentRevealed, delay: 0.06)
+
+            todayCopy
+                .padding(.horizontal, 28)
+                .padding(.top, 30)
+                .entranceReveal(isVisible: isContentRevealed, delay: 0.12)
+
+            Spacer(minLength: 24)
+        }
+    }
+
+    private var todayActivity: DayActivity? {
+        let calendar = Calendar.autoupdatingCurrent
+        return viewModel.days.last { calendar.isDateInToday($0.day) }
+    }
+
+    // MARK: Header
+
+    private var headerBar: some View {
+        HStack {
+            Spacer(minLength: 0)
+            circularButton(systemImage: "xmark", label: "Close Stats", action: onClose)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        // Softens the year's graph as it scrolls under the close button.
+        .background {
+            ProgressiveHeaderBlur()
+                .padding(.bottom, -18)
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    @ViewBuilder
+    private func circularButton(
+        systemImage: String, label: String, action: @escaping () -> Void
+    ) -> some View {
+        let button = Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.appPrimaryText)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressOpacity)
+        .accessibilityLabel(label)
+
+        if #available(iOS 26.0, *) {
+            button.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            button.background(Color.appSecondaryBackground, in: Circle())
+        }
+    }
+
+    // MARK: Copy
+
+    private var todayCopy: some View {
+        VStack(spacing: 8) {
+            Text("Today's Reading")
+                .font(AppEditorialFont.regular(size: 28, relativeTo: .title))
+                .foregroundStyle(Color.appPrimaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(headlineText)
+                .font(AppEditorialFont.regular(size: 24, relativeTo: .title2))
+                .foregroundStyle(Color.tabSelected)
+                .contentTransition(.opacity)
+
+            Text(supportingText)
+                .font(.system(size: 15))
+                .foregroundStyle(Color.appSecondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 30)
-        .padding(.bottom, 14)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: remainingMinutes)
     }
 
-    private func openSuggestionEmail() {
-        var components = URLComponents(string: "mailto:abusayid693@gmail.com")
-        components?.queryItems = [
-            URLQueryItem(name: "subject", value: "App suggestion"),
-            URLQueryItem(name: "body", value: "Hi Rehan,\n\nI would like to suggest:\n\n"),
-        ]
-        if let url = components?.url {
-            openURL(url)
+    private var remainingMinutes: Int {
+        let goalSeconds = Double(viewModel.currentGoalMinutes) * 60
+        let remaining = goalSeconds - (todayActivity?.listenedSeconds ?? 0)
+        return max(Int(ceil(remaining / 60)), 0)
+    }
+
+    private var headlineText: String {
+        guard remainingMinutes > 0 else { return "Goal reached" }
+        return "\(remainingMinutes) minute\(remainingMinutes == 1 ? "" : "s") to go"
+    }
+
+    private var supportingText: String {
+        guard remainingMinutes > 0 else {
+            return "You've hit your daily goal. Anything more is a bonus."
         }
+        if (todayActivity?.listenedSeconds ?? 0) > 0 {
+            return "You're on your way to reaching your daily goal."
+        }
+        return "You haven't read yet today. A few pages is all it takes."
     }
-}
 
-/// Opacity and translation leave the final layout in place throughout the reveal.
-struct StatsEntranceReveal: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isVisible: Bool
-    let delay: Double
+    // MARK: Actions
 
-    private let animationSpeedMultiplier = 1.2
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Button {
+                isGoalSheetPresented = true
+            } label: {
+                Text("ADJUST GOAL")
+                    .tracking(1.1)
+            }
+            .buttonStyle(.primary)
+            .accessibilityHint("Opens the daily goal editor")
 
-    static func rowDelay(_ row: Int, base: Double = 0.20) -> Double { base + Double(row) * 0.022 }
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(reduceMotion || isVisible ? 1 : 0)
-            .offset(y: reduceMotion || isVisible ? 0 : 10)
-            .animation(
-                isVisible && !reduceMotion
-                    ? .easeOut(duration: 0.38 / animationSpeedMultiplier)
-                        .delay(delay / animationSpeedMultiplier) : nil,
-                value: isVisible)
-            .allowsHitTesting(reduceMotion || isVisible)
-            .accessibilityHidden(!reduceMotion && !isVisible)
+            circularButton(
+                systemImage: page == .today ? "calendar" : "chart.pie",
+                label: page == .today ? "Reading history" : "Today"
+            ) {
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    page = page == .today ? .history : .today
+                }
+            }
+            .accessibilityHint(
+                page == .today ? "Shows your last year" : "Shows today")
+        }
     }
 }
 

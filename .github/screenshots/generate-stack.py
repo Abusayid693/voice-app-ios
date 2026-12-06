@@ -1,75 +1,50 @@
 #!/usr/bin/env python3
-"""Generates app-stack.png — the README's overlapping screenshot fan.
+"""Generate the seven-screen README showcase.
 
-GitHub's README sanitizer strips `style` attributes from HTML, so the live
-negative-spacing/opacity/z-index stack this mimics (SettingsSheet.swift's
-`voiceGallery`, "YOUR VOICE") can't be reproduced with markup alone. This
-bakes the same arrangement into one flattened, transparent PNG instead.
+The source screenshots live in ``local-tts/native-ios/assets/cover``. The
+layout uses seven cards and eight equal horizontal gaps: one at each outer
+edge and one between every pair of cards. ``center.png`` is the largest card
+and sits exactly at the canvas centre; three progressively smaller cards sit
+on either side so every screen remains readable in the README.
 
-Run from this directory: python3 generate-stack.py
+Run from anywhere with: python3 .github/screenshots/generate-stack.py
 Requires Pillow (`pip install pillow`).
-
-Mirrors `voiceGallery`'s own numbers directly rather than inventing new
-ones — re-run this if that function's sizes/opacities ever change:
-  gallerySize(distance):    0->92  1->76  2->62  (ratios: 1, .826, .674)
-  galleryOpacity(distance): 0->1   1->.90 2->.74
-Five images, not the UI's seven (-3...3): a symmetric 7-wide fan needs an
-odd count with a single true center, which only 5 of the 6 About
-screenshots can give without dropping one twice. "Book Detail" is the one
-left out — My Shelf already carries the shelf/book context, and the
-remaining five (shelf, library, reading, listening, stats) span the app's
-other core surfaces with no overlap in subject.
 """
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
+SOURCE_DIR = HERE.parents[1] / "local-tts" / "native-ios" / "assets" / "cover"
 
-# distance-from-center -> (source file, size ratio, opacity), left to right.
-# Matches voiceGallery's own ordering: centre is the hero, symmetric pairs
-# step outward at the same two size/opacity tiers it uses.
+# Left to right. Paired cards use the same scale so center.png remains at the
+# exact visual centre of the symmetric row.
 ITEMS = [
-    ("about-now-playing.jpg", 2, 0.674, 0.74),
-    ("about-library.jpg", 1, 0.826, 0.90),
-    ("about-shelf.jpg", 0, 1.000, 1.00),
-    ("about-reader.jpg", 1, 0.826, 0.90),
-    ("about-stats.jpg", 2, 0.674, 0.74),
+    ("center2.png", 0.66),
+    ("center3.png", 0.77),
+    ("center4.png", 0.88),
+    ("center.png", 1.00),
+    ("center5.png", 0.88),
+    ("center6.png", 0.77),
+    ("center7.png", 0.66),
 ]
 
-CENTER_WIDTH = 220  # design points; matches the README table's own <img width>
-OVERLAP_RATIO = 0.26  # ~voiceGallery's -24pt over its 92pt centre avatar
-CORNER_RADIUS_RATIO = 19.8 / 118.8  # ScreenshotMarquee's own cornerRadius:cardWidth
+CENTER_WIDTH = 220
+HORIZONTAL_GAP = 26  # 7 cards create 8 equal gaps, including both outer gaps.
+VERTICAL_MARGIN = 56
+CORNER_RADIUS_RATIO = 0.055
 BORDER_OPACITY = 0.14
-SHADOW_OPACITY = 0.30
-SHADOW_BLUR = 18
-SHADOW_OFFSET_Y = 10
-MARGIN = 56
-RENDER_SCALE = 3  # supersample, then downsample for clean antialiasing
-
-
-def rounded_card(src: Image.Image, width: int, height: int, radius: int) -> Image.Image:
-    """Source image scaled to fill (width, height), rounded-rect clipped,
-    with a faint border — the same treatment `ScreenshotMarquee` draws for
-    every card in the live app."""
-    fitted = scale_fill(src, width, height)
-    mask = Image.new("L", (width, height), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, width - 1, height - 1], radius, fill=255)
-    card = Image.new("RGBA", (width, height))
-    card.paste(fitted, (0, 0), mask)
-    border = Image.new("RGBA", (width, height))
-    ImageDraw.Draw(border).rounded_rectangle(
-        [0, 0, width - 1, height - 1], radius, outline=(0, 0, 0, int(255 * BORDER_OPACITY)),
-        width=max(1, width // 160))
-    card.alpha_composite(border)
-    return card
+SHADOW_OPACITY = 0.25
+SHADOW_BLUR = 14
+SHADOW_OFFSET_Y = 8
+RENDER_SCALE = 3  # Supersample, then downsample for clean antialiasing.
 
 
 def scale_fill(src: Image.Image, width: int, height: int) -> Image.Image:
+    """Scale and centre-crop without changing the screenshot aspect ratio."""
     src_ratio = src.width / src.height
     target_ratio = width / height
     if src_ratio > target_ratio:
@@ -78,81 +53,87 @@ def scale_fill(src: Image.Image, width: int, height: int) -> Image.Image:
     else:
         new_width = width
         new_height = round(width / src_ratio)
-    resized = src.convert("RGBA").resize((new_width, new_height), Image.LANCZOS)
+    resized = src.convert("RGBA").resize((new_width, new_height), Image.Resampling.LANCZOS)
     left = (new_width - width) // 2
     top = (new_height - height) // 2
     return resized.crop((left, top, left + width, top + height))
 
 
+def rounded_card(src: Image.Image, width: int, height: int, radius: int) -> Image.Image:
+    fitted = scale_fill(src, width, height)
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [0, 0, width - 1, height - 1], radius, fill=255
+    )
+    card = Image.new("RGBA", (width, height))
+    card.paste(fitted, (0, 0), mask)
+
+    border = Image.new("RGBA", (width, height))
+    ImageDraw.Draw(border).rounded_rectangle(
+        [0, 0, width - 1, height - 1],
+        radius,
+        outline=(255, 255, 255, round(255 * BORDER_OPACITY)),
+        width=max(1, width // 180),
+    )
+    card.alpha_composite(border)
+    return card
+
+
 def drop_shadow(width: int, height: int, radius: int) -> Image.Image:
     pad = SHADOW_BLUR * 3
-    canvas = Image.new("RGBA", (width + pad * 2, height + pad * 2))
-    ImageDraw.Draw(canvas).rounded_rectangle(
-        [pad, pad, pad + width - 1, pad + height - 1], radius,
-        fill=(0, 0, 0, int(255 * SHADOW_OPACITY)))
-    return canvas.filter(ImageFilter.GaussianBlur(SHADOW_BLUR))
+    shadow = Image.new("RGBA", (width + pad * 2, height + pad * 2))
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        [pad, pad, pad + width - 1, pad + height - 1],
+        radius,
+        fill=(0, 0, 0, round(255 * SHADOW_OPACITY)),
+    )
+    return shadow.filter(ImageFilter.GaussianBlur(SHADOW_BLUR))
 
 
 def main() -> None:
-    height_ratio = None
-    cards: list[tuple[Image.Image, int]] = []  # (card, z-order key)
-    positions: list[tuple[int, int]] = []  # left x, top y per card (centre line aligned)
+    sources = [(filename, ratio, Image.open(SOURCE_DIR / filename)) for filename, ratio in ITEMS]
+    aspect_ratio = sources[0][2].height / sources[0][2].width
 
-    sizes = []
-    for filename, distance, ratio, opacity in ITEMS:
-        src = Image.open(HERE / filename)
-        if height_ratio is None:
-            height_ratio = src.height / src.width
-        width = round(CENTER_WIDTH * ratio)
-        height = round(width * height_ratio)
-        sizes.append((filename, distance, width, height, opacity))
+    for filename, _, source in sources:
+        if source.height / source.width != aspect_ratio:
+            raise ValueError(f"{filename} does not match the other screenshot aspect ratios")
 
-    # Lay cards left to right with proportional overlap, then centre the
-    # whole row vertically against the tallest (centre) card.
-    x = 0
-    xs = []
-    for i, (_, _, width, _, _) in enumerate(sizes):
-        if i > 0:
-            prev_width = sizes[i - 1][2]
-            overlap = round(OVERLAP_RATIO * min(prev_width, width))
-            x -= overlap
-        xs.append(x)
-        x += width
-    total_width = x
-    max_height = max(h for *_, h, _ in [(f, d, w, h, o) for f, d, w, h, o in sizes])
-
-    canvas_w = total_width + MARGIN * 2
-    canvas_h = max_height + MARGIN * 2
+    sizes = [
+        (filename, source, round(CENTER_WIDTH * ratio), round(CENTER_WIDTH * ratio * aspect_ratio))
+        for filename, ratio, source in sources
+    ]
+    max_height = max(height for _, _, _, height in sizes)
+    canvas_width = sum(width for _, _, width, _ in sizes) + HORIZONTAL_GAP * (len(sizes) + 1)
+    canvas_height = max_height + VERTICAL_MARGIN * 2
     scale = RENDER_SCALE
-    canvas = Image.new("RGBA", (canvas_w * scale, canvas_h * scale))
+    canvas = Image.new("RGBA", (canvas_width * scale, canvas_height * scale))
 
-    # Paint back-to-front by z (SwiftUI's zIndex = 4 - distance): farthest
-    # pairs first, nearest pairs next, centre last — so inner cards sit
-    # visually on top of outer ones, exactly like voiceGallery.
-    order = sorted(range(len(sizes)), key=lambda i: -sizes[i][1])
-    for i in order:
-        filename, distance, width, height, opacity = sizes[i]
+    x = HORIZONTAL_GAP
+    for _, source, width, height in sizes:
+        left = x
+        top = VERTICAL_MARGIN + (max_height - height) // 2
         radius = max(2, round(width * CORNER_RADIUS_RATIO))
-        src = Image.open(HERE / filename)
-        card = rounded_card(src, width * scale, height * scale, radius * scale)
-        if opacity < 1:
-            alpha = card.split()[3].point(lambda a, o=opacity: int(a * o))
-            card.putalpha(alpha)
 
         shadow = drop_shadow(width * scale, height * scale, radius * scale)
-        left = xs[i] + MARGIN
-        top = MARGIN + (max_height - height) // 2
         shadow_pad = SHADOW_BLUR * 3
         canvas.alpha_composite(
             shadow,
-            (left * scale - shadow_pad, (top + SHADOW_OFFSET_Y) * scale - shadow_pad))
+            (
+                left * scale - shadow_pad,
+                (top + SHADOW_OFFSET_Y) * scale - shadow_pad,
+            ),
+        )
+        card = rounded_card(source, width * scale, height * scale, radius * scale)
         canvas.alpha_composite(card, (left * scale, top * scale))
+        x += width + HORIZONTAL_GAP
 
-    final = canvas.resize((canvas_w, canvas_h), Image.LANCZOS)
+    final = canvas.resize((canvas_width, canvas_height), Image.Resampling.LANCZOS)
     out_path = HERE / "app-stack.png"
     final.save(out_path, optimize=True)
-    print(f"wrote {out_path.name}: {final.width}x{final.height}px, "
-          f"{out_path.stat().st_size} bytes")
+    print(
+        f"wrote {out_path.name}: {final.width}x{final.height}px, "
+        f"{out_path.stat().st_size} bytes"
+    )
 
 
 if __name__ == "__main__":

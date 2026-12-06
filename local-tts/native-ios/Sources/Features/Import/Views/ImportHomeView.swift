@@ -7,6 +7,7 @@ struct ImportHomeView: View {
     @ObservedObject var libraryViewModel: LibraryViewModel
     let app: AppEnvironment
     @Binding var isBookDetailPresented: Bool
+    @Binding var detailBackdropOpacity: CGFloat
     let onPresentSettings: () -> Void
     let onAddBooks: () -> Void
     let onOpenReader: (ReaderRoute) -> Void
@@ -18,6 +19,7 @@ struct ImportHomeView: View {
             pdfImports: app.pdfImports,
             readingStats: app.readingStats,
             isDetailPresented: $isBookDetailPresented,
+            detailBackdropOpacity: $detailBackdropOpacity,
             onOpenBook: { summary in
                 guard let project = libraryViewModel.project(for: summary.id) else { return }
                 onOpenReader(
@@ -36,12 +38,12 @@ struct ImportHomeView: View {
             },
             // `app` is held as a plain `let` here, so reaching the player
             // through it to call one method subscribes this view to nothing.
-            onProjectUnavailable: { app.player.stopIfActive(projectID: $0) })
+            onProjectUnavailable: { app.player.stopIfActive(projectID: $0) },
+            header: { headerControls })
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             ShelfTopBlur().ignoresSafeArea(edges: .top)
         }
-        .overlay(alignment: .top) { headerControls }
         .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 
@@ -52,8 +54,14 @@ struct ImportHomeView: View {
 
             Spacer(minLength: 0)
 
-            addBooksButton
-                .padding(.trailing, 10)
+            HStack(spacing: 6) {
+                StatsEntryButton(
+                    readingStats: app.readingStats,
+                    coverURL: { libraryViewModel.coverURL(for: $0) })
+                    .disabled(isBookDetailPresented)
+                addBooksButton
+            }
+            .padding(.trailing, 10)
         }
         .padding(.top, 4)
     }
@@ -75,26 +83,14 @@ struct ImportHomeView: View {
     }
 
     private var addBooksButton: some View {
-        Button(action: onAddBooks) {
+        CoralHeaderButton(action: onAddBooks) {
             Image(systemName: "plus")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(Color.white)
-                .frame(width: 66, height: 39)
-                .contentShape(Capsule())
         }
-        .buttonStyle(.pressOpacity)
-        .modifier(ShelfAddBooksSurface())
-        .disabled(isBookDetailPresented)
-        .accessibilityLabel("Add Books")
-        .accessibilityHint("Choose a PDF or EPUB to add to your shelf")
-    }
-}
-
-private struct ShelfAddBooksSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Color.tabSelected, in: Capsule())
-            .shadow(color: Color.tabSelected.opacity(0.24), radius: 7, y: 5)
+            .disabled(isBookDetailPresented)
+            .accessibilityLabel("Add Books")
+            .accessibilityHint("Choose a PDF or EPUB to add to your shelf")
     }
 }
 
@@ -105,6 +101,7 @@ private struct ShelfAddBooksSurface: ViewModifier {
             libraryViewModel: app.library,
             app: app,
             isBookDetailPresented: .constant(false),
+            detailBackdropOpacity: .constant(0),
             onPresentSettings: {},
             onAddBooks: {},
             onOpenReader: { _ in })

@@ -1,28 +1,12 @@
 import SwiftUI
 
-/// GitHub-style contribution graph, restyled as a flat grid of dots —
-/// chronological order (oldest first, most recent last), 18 per row,
-/// wrapping downward same as reading text. No scroll view of its own: it's
-/// meant to sit inside `ReadingStatsView`'s existing vertical `ScrollView`.
-/// Deliberately built from per-cell `Button`s rather than drawn with
-/// `Canvas`: each cell needs its own tap target.
-///
-/// A tap **selects** that day (`onSelectDay`) rather than opening its detail
-/// directly — `ReadingStatsView`'s summary card is what opens the detail
-/// sheet, for whichever day is currently selected. This mirrors the day orb
-/// carousel above it: both are ways to move the one selection, not two
-/// separate entry points into detail.
+/// GitHub-style contribution graph as a flat grid of dots, oldest first, 18
+/// per row. Per-cell `Button`s rather than a `Canvas`, since each day needs
+/// its own tap target; a tap reports that day through `onSelectDay`.
 struct ContributionGraphView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let days: [DayActivity]
-    var selectedDay: Date?
-    var isRevealed: Bool = true
-    /// Where this view's own row-staggered entrance starts counting from —
-    /// lets a caller with content above the graph (the carousel, caption,
-    /// and summary card in `ReadingStatsView`) push the cascade to start
-    /// after those have already revealed, instead of colliding with them.
-    var rowDelayBase: Double = 0.20
     let onSelectDay: (Date) -> Void
 
     private let cellSize: CGFloat = 11.2
@@ -39,28 +23,20 @@ struct ContributionGraphView: View {
                 repeating: GridItem(.flexible(), spacing: cellSpacing), count: Self.columnsPerRow),
             spacing: cellSpacing
         ) {
-            ForEach(Array(days.enumerated()), id: \.element.id) { index, activity in
-                cell(for: activity, rowIndex: index / Self.columnsPerRow)
+            ForEach(days) { activity in
+                cell(for: activity)
             }
         }
         .accessibilityLabel("Reading activity by day")
     }
 
-    private func cell(for activity: DayActivity, rowIndex: Int) -> some View {
-        let isSelected = selectedDay.map { Calendar.current.isDate($0, inSameDayAs: activity.day) } ?? false
-        return Button {
+    private func cell(for activity: DayActivity) -> some View {
+        Button {
             onSelectDay(activity.day)
         } label: {
             Circle()
                 .fill(Color.statsIntensity(level: activity.intensityLevel, colorScheme: colorScheme))
                 .frame(width: cellSize, height: cellSize)
-                .overlay {
-                    if isSelected {
-                        Circle()
-                            .strokeBorder(Color.appPrimaryText, lineWidth: 1.5)
-                            .frame(width: cellSize + 5, height: cellSize + 5)
-                    }
-                }
                 // Wider tap target than the dot itself, without changing
                 // row height — a taller frame here was the row spacing
                 // bug: it pushed rows apart further than columns, since
@@ -72,9 +48,6 @@ struct ContributionGraphView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel(for: activity))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: activity.intensityLevel)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isSelected)
-        .modifier(StatsEntranceReveal(
-            isVisible: isRevealed, delay: StatsEntranceReveal.rowDelay(rowIndex, base: rowDelayBase)))
     }
 
     private func accessibilityLabel(for activity: DayActivity) -> String {
@@ -97,7 +70,7 @@ struct ContributionGraphView: View {
             pagesCompleted: Int.random(in: 0...4),
             goalSeconds: Double(DailyGoalSchedule.defaultGoalMinutes) * 60)
     }.reversed()
-    return ContributionGraphView(days: days, selectedDay: today) { _ in }
+    return ContributionGraphView(days: days) { _ in }
         .padding()
         .background(Color.appBackground)
         .environment(\.colorScheme, .dark)

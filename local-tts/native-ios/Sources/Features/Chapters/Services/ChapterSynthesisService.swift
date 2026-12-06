@@ -185,6 +185,24 @@ final class ChapterSynthesisService {
             | (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
     }
 
+    /// Loads this voice's engine and runs one throwaway synthesis so CoreML
+    /// specializes for the ANE before the first real Play. On the same serial
+    /// queue as playback, so a Play during it waits rather than racing it.
+    /// Best-effort: a failure just leaves the first Play to load as before.
+    func prewarm(voice: String) async {
+        do {
+            try await runSerially {
+                let service = try self.service(forVoice: voice)
+                try await service.ensureReady(voice: voice)
+                try await service.warmUpInference(voice: voice)
+            }
+        } catch {
+            #if DEBUG
+            print("[ChapterSynthesisService] prewarm(\(voice)) failed: \(error)")
+            #endif
+        }
+    }
+
     private func service(forVoice voice: String) throws -> KokoroEngineService {
         guard let variant = VoiceCatalog.variant(forCode: voice), let service = kokoroServices[variant]
         else { throw SynthesisError.unknownVoice(voice) }

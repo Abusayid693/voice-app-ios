@@ -5,12 +5,10 @@ enum AppTab: Hashable, CaseIterable {
     case shelf
     case tools
     case library
-    case stats
 
     var title: String {
         switch self {
         case .shelf: return "My Shelf"
-        case .stats: return "Stats"
         case .tools: return "Tools"
         case .library: return "Library"
         }
@@ -21,7 +19,6 @@ enum AppTab: Hashable, CaseIterable {
     var systemImage: String {
         switch self {
         case .shelf: return "books.vertical"
-        case .stats: return "chart.bar.xaxis"
         case .tools: return "wrench.and.screwdriver"
         case .library: return "rectangle.stack"
         }
@@ -30,14 +27,15 @@ enum AppTab: Hashable, CaseIterable {
     var icon: TabNavigationIconKind {
         switch self {
         case .shelf: return .shelf
-        case .stats: return .stats
         case .tools: return .tools
         case .library: return .library
         }
     }
 
-    var colorScheme: ColorScheme { self == .shelf ? .light : .dark }
-    var background: Color { self == .shelf ? BookShelfPalette.background : .appBackground }
+    private var usesLightSurface: Bool { self == .shelf }
+
+    var colorScheme: ColorScheme { usesLightSurface ? .light : .dark }
+    var background: Color { usesLightSurface ? BookShelfPalette.background : .appBackground }
 }
 
 struct ReaderRoute: Identifiable, Hashable {
@@ -55,6 +53,7 @@ struct ReaderRoute: Identifiable, Hashable {
 /// stack while a reader push replaces the complete tab surface.
 struct RootTabView: View {
     let app: AppEnvironment
+    let onRestartOnboarding: () -> Void
 
     @ObservedObject private var library: LibraryViewModel
     @ObservedObject private var player: BookAudioPlayer
@@ -68,11 +67,12 @@ struct RootTabView: View {
     @State private var isSettingsPresented = false
     @State private var isDocumentPickerPresented = false
     @State private var isShelfDetailPresented = false
-    @State private var statsRefreshToken = 0
-    @ScaledMetric(relativeTo: .caption) private var tabRowHeight: CGFloat = 68
+    @State private var shelfDetailBackdropOpacity: CGFloat = 0
+    @ScaledMetric(relativeTo: .caption) private var tabRowHeight = AppTabBarMetrics.rowHeight
 
-    init(app: AppEnvironment) {
+    init(app: AppEnvironment, onRestartOnboarding: @escaping () -> Void = {}) {
         self.app = app
+        self.onRestartOnboarding = onRestartOnboarding
         _library = ObservedObject(wrappedValue: app.library)
         _player = ObservedObject(wrappedValue: app.player)
     }
@@ -86,7 +86,11 @@ struct RootTabView: View {
                 && readerRoute == nil
                 && !isShelfDetailPresented
                 && !isDocumentPickerPresented,
-            content: tabs)
+            content: tabs,
+            onRestartOnboarding: {
+                selectedTab = .shelf
+                onRestartOnboarding()
+            })
         .ignoresSafeArea(.container)
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .fileImporter(
@@ -95,9 +99,6 @@ struct RootTabView: View {
             allowsMultipleSelection: false,
             onCompletion: importDocument)
         .preferredColorScheme(selectedTab.colorScheme)
-        .onChange(of: selectedTab) { _, tab in
-            if tab == .stats { statsRefreshToken &+= 1 }
-        }
     }
 
     private var tabs: some View {
@@ -109,6 +110,7 @@ struct RootTabView: View {
                             libraryViewModel: library,
                             app: app,
                             isBookDetailPresented: $isShelfDetailPresented,
+                            detailBackdropOpacity: $shelfDetailBackdropOpacity,
                             onPresentSettings: { isSettingsPresented = true },
                             onAddBooks: presentDocumentPicker,
                             onOpenReader: openReader)
@@ -173,18 +175,12 @@ struct RootTabView: View {
                     }
                 }
             }
-
-            Tab(AppTab.stats.title, systemImage: AppTab.stats.systemImage, value: AppTab.stats) {
-                tabRoot {
-                    ReadingStatsView(
-                        readingStats: app.readingStats,
-                        refreshToken: statsRefreshToken,
-                        isActive: selectedTab == .stats,
-                        coverURL: { library.coverURL(for: $0) })
-                }
-            }
         }
         .toolbar(.hidden, for: .tabBar)
+        // Set here as well as through `preferredColorScheme`: that one travels to
+        // the window and back through UIKit's traits a frame or more late, so
+        // the page flipped after the tab bar did. This lands in the same frame.
+        .environment(\.colorScheme, selectedTab.colorScheme)
         .overlay(alignment: .bottom) {
             if readerRoute == nil {
                 bottomChrome
@@ -219,6 +215,10 @@ struct RootTabView: View {
                 }
         }
         .environment(\.colorScheme, selectedTab.colorScheme)
+        // As if beneath the book modal's black backdrop: multiplying by its
+        // complement equals compositing under it, transparent edges included,
+        // where a black overlay would double-dim the backdrop's soft fade.
+        .colorMultiply(Color(white: 1 - shelfDetailBackdropOpacity))
         .allowsHitTesting(!isShelfDetailPresented)
         .accessibilityHidden(isShelfDetailPresented)
     }
@@ -307,9 +307,17 @@ struct RootTabView: View {
     }
 }
 
-/// Custom presentation over the retained system TabView. Each item is an
-/// equally sized icon-and-label target, with the shared coral selection
-/// and muted blue-gray resting state. Only the selection binding navigates.
+private enum AppTabBarMetrics {
+    static let iconSize: CGFloat = 24
+    static let labelSpacing: CGFloat = 5
+    static let verticalPadding: CGFloat = 8
+    /// Drops the row 10pt; counted in `rowHeight` so the reserved inset still matches.
+    static let bottomDrop: CGFloat = 10
+    static let rowHeight: CGFloat = 58 + bottomDrop
+}
+
+/// Flat icon-over-label row with no capsule or glass; the selected tab is coral.
+/// Replaced a bridged `UITabBar` kept only for its glass lens.
 private struct AppTabBar: View {
     @Binding var selection: AppTab
     @Binding var selectionPulse: Int
@@ -317,41 +325,50 @@ private struct AppTabBar: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases, id: \.self) { tab in
-                let isSelected = selection == tab
-
-                Button {
-                    selection = tab
-                    selectionPulse &+= 1
-                } label: {
-                    VStack(spacing: 7) {
-                        AnimatedTabIcon(
-                            tab: tab,
-                            isSelected: isSelected,
-                            selectionPulse: selectionPulse)
-                            .frame(height: 29)
-
-                        Text(tab.title)
-                            .font(.system(.caption, design: .rounded, weight: .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(
-                        isSelected ? Color.tabSelected : unselectedColor)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressOpacity)
-                .accessibilityLabel(tab.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                tabButton(tab)
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 5)
-        .padding(.bottom, 7)
+        .padding(.vertical, AppTabBarMetrics.verticalPadding)
+        .padding(.top, AppTabBarMetrics.bottomDrop)
     }
 
+    /// Resolved from the selected tab, so resting ink tracks the visible surface.
     private var unselectedColor: Color {
         .tabInactive(for: selection.colorScheme)
+    }
+
+    private func tabButton(_ tab: AppTab) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            // No animation on the switch itself, so icon colours change in the
+            // same frame as the labels and the page; the bounce runs separately.
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { selection = tab }
+            selectionPulse &+= 1
+        } label: {
+            VStack(spacing: AppTabBarMetrics.labelSpacing) {
+                AnimatedTabIcon(
+                    tab: tab,
+                    isSelected: isSelected,
+                    selectionPulse: selectionPulse)
+                    .frame(
+                        width: AppTabBarMetrics.iconSize,
+                        height: AppTabBarMetrics.iconSize)
+
+                Text(tab.title)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(isSelected ? Color.tabSelected : unselectedColor)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -421,7 +438,6 @@ private struct AnimatedTabIcon: View {
     private var flatTurn: Double {
         switch tab {
         case .shelf: return 0
-        case .stats: return 0
         case .tools: return -18
         case .library: return -24
         }
@@ -432,18 +448,13 @@ private struct TabBarProgressiveBackdrop: View {
     let baseColor: Color
 
     var body: some View {
-        // No blur — the gradient's own stops carry the "progressive" read.
-        // Only a thin sliver at the very top is fully clear; opacity climbs
-        // sharply right after that so whatever's scrolling underneath the
-        // tab icons is mostly covered, not just lightly tinted. A ~1.5x
-        // pass on these stops read as too harsh; this is the ~1.1x tuning
-        // that followed it instead.
+        // No blur: the stops alone carry the fade, tuned 1.2× and clamped at opaque.
         LinearGradient(
             stops: [
                 .init(color: baseColor.opacity(0), location: 0),
-                .init(color: baseColor.opacity(0.09), location: 0.06),
-                .init(color: baseColor.opacity(0.66), location: 0.26),
-                .init(color: baseColor.opacity(0.99), location: 0.55),
+                .init(color: baseColor.opacity(0.108), location: 0.06),
+                .init(color: baseColor.opacity(0.79), location: 0.26),
+                .init(color: baseColor.opacity(1.0), location: 0.55),
                 .init(color: baseColor.opacity(1.0), location: 1),
             ],
             startPoint: .top,
